@@ -9,6 +9,10 @@ import { DocumentParserRegistry } from '../pdf/document-parser.registry';
 import { getEffectiveBlockText, LocatorGrounder } from '../pdf/locator-grounder';
 import { VisionEnricherService } from '../pdf/vision-enricher.service';
 import { ParseRunRepository } from '../persistence/parse-run.repository';
+import {
+  buildDocumentExtractionUserPrompt,
+  DOCUMENT_EXTRACTION_SYSTEM_PROMPT,
+} from '../prompts/document-extraction.prompt';
 import type {
   DocumentBlock,
   DocumentExtractionResult,
@@ -20,22 +24,48 @@ import type {
   ParsedDocument,
 } from '../types/document-grounding.types';
 
-const MAX_CHUNK_CHARS = 80_000;
+const MAX_CHUNK_CHARS = 24_000;
+const CHUNK_OVERLAP_BLOCKS = 2;
 const CHUNK_CONCURRENCY = 2;
 
 const RawFieldExtractionSchema = z.object({
-  summary: z.string().describe('对当前片段或文档核心内容的简短摘要'),
+  summary: z.string().describe('对当前片段或文档核心内容的 1~2 句简短摘要'),
   fields: z.array(
     z.object({
       key: z.string().describe('对应请求中的字段 key'),
-      value: z.string().nullable().describe('提取出的字段值，文档未提及则为 null'),
+      value: z
+        .string()
+        .nullable()
+        .describe('标准化清洗或跨行拼接后的提取值，当前分片未提及则为 null'),
+      rawValue: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('原文中的原始写法（保留 hxxp[:] / [.] 等去污格式）'),
+      category: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          '语义分类，如 malicious_c2 / malware_download / phishing / sample_hash / benign_reference / business_entity / unknown',
+        ),
+      hashType: z
+        .enum(['MD5', 'SHA1', 'SHA256'])
+        .nullable()
+        .optional()
+        .describe('仅当提取项为 Hash 摘要时标注 MD5 / SHA1 / SHA256，否则为 null'),
+      contextNote: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('一句话说明该提取项在文档中的角色或业务上下文'),
       sourceBlockIds: z
         .array(z.string())
-        .describe('支撑该字段值的原文块 blockId 列表（如 ["p1_b3"]）'),
+        .describe('支撑该提取项的全部原文块 blockId 列表（跨行时按顺序列出全部块）'),
       exactQuote: z
         .string()
         .nullable()
-        .describe('从文档中逐字摘录的最短原文证据片段，用于精确定位原文位置'),
+        .describe('从文档块中逐字摘录的最短原文证据片段（禁止改写），用于精确定位原文位置'),
     }),
   ),
 });
@@ -81,7 +111,15 @@ export interface RunDocumentAgentGraphInput {
   recipientId?: string;
 }
 
-function splitBlocksIntoChunks(blocks: DocumentBlock[], maxChars: number): DocumentBlock[][] {
+/**
+ * 按字符预算切分文档块，并保留相邻分片的重叠块（CHUNK_OVERLAP_BLOCKS），
+ * 防止跨行 URL、Hash 或长句子恰好落在分片边界而被截断。
+ */
+export function splitBlocksIntoChunks(
+  blocks: DocumentBlock[],
+  maxChars: number,
+  overlapBlocks = CHUNK_OVERLAP_BLOCKS,
+): DocumentBlock[][] {
   const chunks: DocumentBlock[][] = [];
   let current: DocumentBlock[] = [];
   let currentChars = 0;
@@ -90,8 +128,15 @@ function splitBlocksIntoChunks(blocks: DocumentBlock[], maxChars: number): Docum
     const line = `[${block.blockId} | unit=${block.unitIndex} | type=${block.type}] ${getEffectiveBlockText(block)}\n`;
     if (current.length > 0 && currentChars + line.length > maxChars) {
       chunks.push(current);
-      current = [];
-      currentChars = 0;
+      const overlap = overlapBlocks > 0 ? current.slice(-overlapBlocks) : [];
+      current = [...overlap];
+      currentChars = overlap.reduce(
+        (sum, b) =>
+          sum +
+          `[${b.blockId} | unit=${b.unitIndex} | type=${b.type}] ${getEffectiveBlockText(b)}\n`
+            .length,
+        0,
+      );
     }
     current.push(block);
     currentChars += line.length;
@@ -229,10 +274,6 @@ export class PdfAgentGraph {
           .getChatModel('extraction', { provider: state.provider })
           .withStructuredOutput(RawFieldExtractionSchema);
 
-        const fieldInstructions = state.fieldSpecs
-          .map((f) => `- key="${f.key}" (${f.label}): ${f.description}`)
-          .join('\n');
-
         const chunks = splitBlocksIntoChunks(state.parsedDocument.blocks, MAX_CHUNK_CHARS);
         this.logger.info('running chunked structured extraction', {
           parseRunId: state.parseRunId,
@@ -243,7 +284,7 @@ export class PdfAgentGraph {
         const chunkResults: RawFieldExtraction[] = [];
         for (let i = 0; i < chunks.length; i += CHUNK_CONCURRENCY) {
           const batch = chunks.slice(i, i + CHUNK_CONCURRENCY);
-          // oxlint-disable-next-line no-await-in-loop -- 显式按批并发控制 LLM 调用频次
+          // oxlint-disable-next-line eslint/no-await-in-loop -- intentional bounded concurrency for LLM rate limits.
           const batchOutputs = await Promise.all(
             batch.map(async (chunkBlocks, offset) => {
               const chunkIndex = i + offset + 1;
@@ -255,15 +296,17 @@ export class PdfAgentGraph {
                 .join('\n');
 
               return model.invoke([
-                [
-                  'system',
-                  '你是专业的多格式文档关键信息提取智能体。请严格基于带有 [blockId] 标记的文档块提取指定字段。' +
-                    '若当前分片中未出现目标信息，fields 返回空数组 []，切勿编造。' +
-                    '每个提取项必须给出准确的 sourceBlockIds 和 exactQuote（逐字摘录原文片段，不要改写），以便后续精确反推原文位置。',
-                ],
+                ['system', DOCUMENT_EXTRACTION_SYSTEM_PROMPT],
                 [
                   'human',
-                  `文档格式：${state.fileFormat}（第 ${chunkIndex}/${chunks.length} 分片）\n需要提取的字段：\n${fieldInstructions}\n\n文档内容（含 blockId）：\n${documentContext}`,
+                  buildDocumentExtractionUserPrompt({
+                    documentId: state.documentId,
+                    fileFormat: state.fileFormat,
+                    chunkIndex,
+                    totalChunks: chunks.length,
+                    fieldSpecs: state.fieldSpecs,
+                    documentContext,
+                  }),
                 ],
               ]);
             }),
@@ -305,6 +348,10 @@ export class PdfAgentGraph {
           key: item.key,
           label: labelByKey.get(item.key),
           value: item.value,
+          rawValue: item.rawValue ?? null,
+          category: item.category ?? null,
+          hashType: item.hashType ?? null,
+          contextNote: item.contextNote ?? null,
           exactQuote: item.exactQuote,
           citations: this.locatorGrounder.ground({
             document: parsedDocument,

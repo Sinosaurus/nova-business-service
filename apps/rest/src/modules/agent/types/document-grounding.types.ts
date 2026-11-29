@@ -115,6 +115,14 @@ export interface ExtractedFieldResult {
   key: string;
   label?: string;
   value: string | null;
+  /** 原文原始写法（保留 hxxp[:] / [.] 等未清洗形式） */
+  rawValue?: string | null;
+  /** 语义分类（如 malicious_c2 / malware_download / phishing / sample_hash / benign_reference） */
+  category?: string | null;
+  /** Hash 摘要类型（MD5 / SHA1 / SHA256） */
+  hashType?: 'MD5' | 'SHA1' | 'SHA256' | null;
+  /** 一句话上下文角色说明 */
+  contextNote?: string | null;
   exactQuote: string | null;
   citations: GroundedCitation[];
 }

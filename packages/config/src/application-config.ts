@@ -248,7 +248,7 @@ const schema = z.strictObject({
   }),
   mcp: section({
     enabled: stringBoolean(true),
-    serverName: z.string().default('pdf-agent-mcp-server'),
+    serverName: z.string().default('nova-business-mcp-server'),
     serverVersion: z.string().default('0.1.0'),
     path: z.string().startsWith('/').default('/mcp'),
   }),

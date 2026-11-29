@@ -13,7 +13,7 @@ import { McpModule } from '../modules/mcp/mcp.module';
 @Module({})
 class TestEmptyModule {}
 
-describe('PDF Agent REST & MCP application bootstrap (smoke)', () => {
+describe('Nova Business Service bootstrap (smoke)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
