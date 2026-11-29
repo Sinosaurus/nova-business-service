@@ -1,0 +1,26 @@
+# Publish as the low-priority public/associated namespace: common-infrastructure.yml
+common_pg:
+  enabled: true
+  url: postgresql://app:change-me@postgres.internal:5432/app
+  ssl: true
+  poolMax: 20
+
+common_redis:
+  enabled: true
+  mode: cluster
+  nodes:
+    - host: redis-node-0.internal
+      port: 6379
+    - host: redis-node-1.internal
+      port: 6379
+    - host: redis-node-2.internal
+      port: 6379
+  tls: true
+  # username/password are optional; publish real values through the company's secret-backed Apollo process.
+
+common_minio:
+  enabled: true
+  endpoint: minio.internal
+  port: 9000
+  useSsl: true
+  bucket: attachments

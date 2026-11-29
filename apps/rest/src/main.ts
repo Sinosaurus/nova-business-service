@@ -1,0 +1,42 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { configureHttpApplication } from '@nova-cbb/platform-http';
+import { AppModule } from './app.module';
+
+function loadLocalStandaloneEnv(): void {
+  if (process.env.LOCAL_STANDALONE !== 'true' || process.env.NODE_ENV === 'production') return;
+
+  const candidates = [
+    resolve(process.cwd(), '.env.local'),
+    resolve(process.cwd(), '../../.env.local'),
+  ];
+  for (const envPath of candidates) {
+    if (existsSync(envPath)) {
+      process.loadEnvFile(envPath);
+      break;
+    }
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  loadLocalStandaloneEnv();
+  // 缓冲启动日志，待 Pino 接管后再按统一格式输出。
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const result = await configureHttpApplication(app, {
+    title: 'PDF Agent & MCP Service API',
+    description: 'PDF 解析、原文 bbox 反推智能体与对外 MCP Server 服务',
+    jsonBodyLimit: '25mb',
+    // OpenAPI 生成复用真实启动链路，写完文件后 configureHttpApplication 会主动关闭应用。
+    generateOpenApiPath: process.env.GENERATE_OPENAPI === 'true' ? 'openapi.rest.json' : undefined,
+  });
+  if (result.listen) {
+    await app.listen(result.port, '0.0.0.0');
+  }
+}
+
+void bootstrap().catch((error: unknown) => {
+  console.error('Failed to bootstrap application', error);
+  process.exit(1);
+});

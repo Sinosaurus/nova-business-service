@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: microservices-rest
+data:
+  NODE_ENV: production
+  APOLLO_ENABLED: 'true'
+  APOLLO_CONFIG_URL: http://apollo-configservice:8080
+  APOLLO_APP_ID: microservices-rest
+  APOLLO_CLUSTER: default
+  APOLLO_NAMESPACES: common-infrastructure.yml,common-platform-services.yml,microservices-rest.yml
+  APOLLO_CACHE_DIR: /tmp/apollo-cache
+  APOLLO_REFRESH_INTERVAL_MS: '300000'
+  APOLLO_STARTUP_STRATEGY: cache-fallback
+  # Enable only after the environment provides a reachable, capacity-tested OTLP Collector.
+  OTEL_ENABLED: 'false'
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_TRACE_SAMPLE_RATIO: '0.1'

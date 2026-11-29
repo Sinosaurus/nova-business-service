@@ -1,0 +1,77 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: app
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: [6379:6379]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with: { version: 10.14.0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify formatting, lint, types, unit tests, and builds
+        run: pnpm check
+      - name: Enforce executable-core unit coverage
+        run: pnpm test:coverage
+      - name: Enforce architecture boundaries
+        run: |
+          node --test scripts/check-architecture.test.mjs
+          node scripts/check-architecture.mjs
+      - name: Enforce Kubernetes production baseline
+        run: pnpm k8s:check
+      - name: Run HTTP component and application E2E tests
+        run: pnpm test:e2e
+      - name: Verify production migrations and real infrastructure integration
+        env:
+          MIGRATION_DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app
+          TEST_DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          pnpm migration:run
+          pnpm migration:show
+          pnpm test:integration
+      - name: Build documentation
+        run: |
+          pnpm docs:build
+          pnpm docs:code
+      - name: Build production container images
+        run: |
+          docker build --build-arg APP=rest -t microservices-rest:ci .
+          docker build --build-arg APP=web -t microservices-web:ci .
+      - name: Audit all dependencies against the official registry
+        env:
+          npm_config_registry: https://registry.npmjs.org/
+        run: pnpm audit --audit-level high

@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: microservices-rest-migration
+  labels:
+    app: microservices-rest-migration
+    layer: release
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: microservices-rest-migration
+        layer: release
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migration
+          image: registry.example.local/microservices-rest:0.1.0
+          command:
+            - node
+            - node_modules/typeorm/cli.js
+            - migration:run
+            - -d
+            - dist/infra/database/data-source.js
+          envFrom:
+            - secretRef: { name: microservices-rest-migration }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: '1', memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true

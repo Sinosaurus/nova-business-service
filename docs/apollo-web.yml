@@ -1,0 +1,17 @@
+# Publish as the high-priority private namespace: microservices-web.yml
+app:
+  name: microservices-web
+  port: 3000
+  globalPrefix: api
+
+http:
+  corsOrigins: https://portal.example.com
+  corsCredentials: true
+
+restClient:
+  # Production traffic follows the same gateway path as browser/service callers.
+  baseUrl: http://api-gateway.gateway.svc/api
+  timeoutMs: 3000
+
+# The web Pod must not enable or consume database/redis/minio configuration.
+# auth/audit/message come from common-platform-services.yml.

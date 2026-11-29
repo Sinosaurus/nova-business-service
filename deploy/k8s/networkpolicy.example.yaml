@@ -1,0 +1,52 @@
+# Environment overlay example. Adapt namespace/pod labels to the cluster ingress controller and
+# platform services before applying. Start with default deny, then grant only documented flows.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: microservices-rest-ingress
+spec:
+  podSelector:
+    matchLabels: { app: microservices-rest }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { networking.nova-cbb.io/ingress: 'true' }
+      ports:
+        - { protocol: TCP, port: 3000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: microservices-default-deny-egress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [microservices-rest] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        # namespaceSelector and podSelector intentionally share one peer entry: this means
+        # "these workloads in platform namespaces", not the union of all namespace Pods and
+        # same-namespace matching Pods.
+        - namespaceSelector:
+            matchLabels: { networking.nova-cbb.io/platform-services: 'true' }
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - postgres
+                  - redis
+                  - minio
+                  - apollo-configservice
+                  - sirius-auth
+                  - audit-service
+                  - message-service
+                  - otel-collector

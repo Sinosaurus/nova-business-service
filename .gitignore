@@ -1,0 +1,29 @@
+node_modules
+dist
+coverage
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+.idea
+.vscode
+openapi.json
+openapi.*.json
+*.tsbuildinfo
+
+# 本地 pnpm store
+.pnpm-store
+
+# turbo 缓存
+.turbo
+
+# VitePress 构建产物与依赖缓存
+docs/.vitepress/dist
+docs/.vitepress/cache
+
+# Compodoc 离线静态依赖文档
+.compodoc
+
+# 本地 Apollo 快照缓存
+.apollo-cache

@@ -1,0 +1,66 @@
+{
+  "name": "@nova-cbb/pdf-agent-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NestJS PDF parsing & bbox grounding AI agent service with MCP Server",
+  "license": "MIT",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": "^22.19.0 || ^24.15.0 || >=26.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "preinstall": "node scripts/require-pnpm.mjs",
+    "dev": "pnpm dev:rest",
+    "dev:local": "LOCAL_STANDALONE=true LLM_DEFAULT_PROVIDER=gemini APOLLO_APP_ID=pdf-agent-rest pnpm --filter @nova-cbb/rest start:dev",
+    "dev:rest": "APOLLO_APP_ID=pdf-agent-rest pnpm --filter @nova-cbb/rest start:dev",
+    "build": "turbo run build",
+    "start": "pnpm start:rest",
+    "start:rest": "pnpm --filter @nova-cbb/rest start:prod",
+    "lint": "turbo run lint",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:coverage": "turbo run test:coverage",
+    "test:integration": "pnpm --filter @nova-cbb/rest test:integration",
+    "test:e2e": "turbo run test:e2e",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "openapi:generate": "pnpm --filter @nova-cbb/rest openapi:generate",
+    "migration:generate": "pnpm --filter @nova-cbb/rest migration:generate",
+    "migration:run": "pnpm --filter @nova-cbb/rest migration:run",
+    "migration:revert": "pnpm --filter @nova-cbb/rest migration:revert",
+    "migration:show": "pnpm --filter @nova-cbb/rest migration:show",
+    "docker:build:rest": "docker build --build-arg APP=rest -t nova-cbb/pdf-agent-rest:local .",
+    "hooks:install": "lefthook install",
+    "k8s:check": "node --test scripts/check-kubernetes.test.mjs && node scripts/check-kubernetes.mjs",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "docs:code": "pnpm docs:code:rest",
+    "docs:code:rest": "compodoc -p apps/rest/tsconfig.doc.json -d .compodoc/rest -n \"REST dependency documentation\" --language zh-CN --disableCoverage --disablePrivate --disableProtected --silent",
+    "docs:code:serve:rest": "compodoc -p apps/rest/tsconfig.doc.json -d .compodoc/rest -n \"REST dependency documentation\" --language zh-CN --disableCoverage --disablePrivate --disableProtected --serve --host 127.0.0.1 --port 8081"
+  },
+  "devDependencies": {
+    "@compodoc/compodoc": "2.0.0",
+    "@egjs/hammerjs": "2.0.17",
+    "component-emitter": "1.3.1",
+    "keycharm": "0.4.0",
+    "js-yaml": "4.3.1",
+    "lefthook": "2.1.10",
+    "mermaid": "^11.17.0",
+    "oxfmt": "0.64.0",
+    "oxlint": "1.79.0",
+    "turbo": "2.10.11",
+    "typescript": "catalog:",
+    "uuid": "14.0.0",
+    "vis-data": "8.0.5",
+    "vis-util": "6.0.2",
+    "vitepress": "2.0.0-alpha.19"
+  },
+  "pnpm": {
+    "overrides": {
+      "protobufjs@^8.0.0": "8.7.2"
+    }
+  }
+}

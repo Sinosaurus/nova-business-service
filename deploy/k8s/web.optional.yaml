@@ -1,0 +1,169 @@
+# Optional BFF overlay. Apply only after frontend aggregation complexity justifies a separate Web Pod.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: microservices-web
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: microservices-web
+data:
+  NODE_ENV: production
+  APOLLO_ENABLED: 'true'
+  APOLLO_CONFIG_URL: http://apollo-configservice:8080
+  APOLLO_APP_ID: microservices-web
+  APOLLO_CLUSTER: default
+  APOLLO_NAMESPACES: common-platform-services.yml,microservices-web.yml
+  APOLLO_CACHE_DIR: /tmp/apollo-cache
+  APOLLO_REFRESH_INTERVAL_MS: '300000'
+  APOLLO_STARTUP_STRATEGY: cache-fallback
+  OTEL_ENABLED: 'false'
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_TRACE_SAMPLE_RATIO: '0.1'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: microservices-web
+spec:
+  replicas: 2
+  minReadySeconds: 10
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 600
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: microservices-web }
+  template:
+    metadata:
+      labels: { app: microservices-web, layer: web }
+    spec:
+      serviceAccountName: microservices-web
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: web
+          image: registry.example.local/microservices-web:0.1.0
+          ports: [{ name: http, containerPort: 3000 }]
+          envFrom:
+            - configMapRef: { name: microservices-web }
+            - secretRef: { name: microservices-web }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: '750m', memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /api/health/ready, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          lifecycle:
+            preStop:
+              exec: { command: ['sh', '-c', 'sleep 5'] }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: microservices-web }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: microservices-web
+spec:
+  selector: { app: microservices-web }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: microservices-web
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: microservices-web }
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: microservices-web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: microservices-web }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: microservices-web-ingress
+spec:
+  podSelector:
+    matchLabels: { app: microservices-web }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { networking.nova-cbb.io/ingress: 'true' }
+      ports:
+        - { protocol: TCP, port: 3000 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { networking.nova-cbb.io/ingress: 'true' }
+          podSelector:
+            matchLabels: { networking.nova-cbb.io/gateway: 'true' }
+      ports:
+        - { protocol: TCP, port: 80 }
+        - { protocol: TCP, port: 443 }
+    - to:
+        - namespaceSelector:
+            matchLabels: { networking.nova-cbb.io/platform-services: 'true' }
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - sirius-auth
+                  - audit-service
+                  - otel-collector

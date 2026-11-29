@@ -1,0 +1,16 @@
+# Publish as the high-priority private namespace: microservices-rest.yml
+app:
+  name: microservices-rest
+  port: 3000
+  globalPrefix: api
+
+http:
+  # REST is cluster-internal by default. Keep empty unless direct browser access is required.
+  corsOrigins: ''
+  corsCredentials: false
+
+database:
+  # Overrides common-infrastructure.yml -> common_pg.poolMax.
+  poolMax: 30
+
+# auth/audit/message come from common-platform-services.yml.

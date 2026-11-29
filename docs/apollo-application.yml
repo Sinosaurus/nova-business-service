@@ -1,0 +1,32 @@
+# Legacy single-app example. New deployments should use the split apollo-*.yml files.
+app:
+  name: microservices-rest
+  port: 3000
+  globalPrefix: api
+
+auth:
+  baseUrl: http://auth-service
+  verifyPath: /api/internal/v1/auth/verify
+  timeoutMs: 3000
+  gatewayHeaders:
+    userId: x-user-id
+    username: x-user-name
+    roles: x-user-roles
+    tenantId: x-tenant-id
+    organizationId: x-organization-id
+    actorType: x-actor-type
+
+audit:
+  enabled: true
+  baseUrl: http://audit-service
+  eventsPath: /api/internal/v1/audit/events
+  timeoutMs: 2000
+
+message:
+  enabled: true
+  baseUrl: http://message-service
+  sendPath: /api/internal/v1/messages
+  timeoutMs: 3000
+
+database:
+  poolMax: 30
