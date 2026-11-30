@@ -23,6 +23,7 @@ interface RemoteOcrBlock {
   type?: DocumentBlockType;
   text?: string;
   bbox?: [number, number, number, number];
+  charRects?: [number, number, number, number][];
   locator?: SourceLocator;
   imageBase64?: string;
   metadata?: Record<string, unknown>;
@@ -120,7 +121,9 @@ export class HttpOcrLayoutParser {
           blockId: raw.blockId ?? `u${unitIndex}_b${index + 1}`,
           unitIndex,
           type: raw.type ?? 'text',
+          textSource: 'ocr',
           text: raw.text ?? '',
+          charRects: raw.charRects?.map((rect) => this.normalizeBBox(rect, unitInfo)),
           locator,
           imageBase64: raw.imageBase64,
           metadata: raw.metadata,

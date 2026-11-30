@@ -96,9 +96,9 @@ export class ExtractDocumentDto {
   @Type(() => ExtractionFieldSpecDto)
   fields!: ExtractionFieldSpecDto[];
 
-  @ApiPropertyOptional({ enum: ['deepseek', 'glm', 'gemini'] })
+  @ApiPropertyOptional({ enum: ['deepseek', 'glm', 'gemini', 'vllm'] })
   @IsOptional()
-  @IsIn(['deepseek', 'glm', 'gemini'])
+  @IsIn(['deepseek', 'glm', 'gemini', 'vllm'])
   provider?: LlmProviderName;
 
   @ApiPropertyOptional({ default: true })
@@ -161,9 +161,9 @@ export class CompareParsersDto {
   @Type(() => ExtractionFieldSpecDto)
   fields!: ExtractionFieldSpecDto[];
 
-  @ApiPropertyOptional({ enum: ['deepseek', 'glm', 'gemini'] })
+  @ApiPropertyOptional({ enum: ['deepseek', 'glm', 'gemini', 'vllm'] })
   @IsOptional()
-  @IsIn(['deepseek', 'glm', 'gemini'])
+  @IsIn(['deepseek', 'glm', 'gemini', 'vllm'])
   provider?: LlmProviderName;
 
   @ApiPropertyOptional({ default: true })
@@ -210,4 +210,62 @@ export class LocateDocumentDto {
   @ArrayMinSize(1)
   @IsString({ each: true })
   queries!: string[];
+}
+
+export class ExtractIocDto {
+  @ApiProperty({ example: 'apt-yearbook-2023' })
+  @IsString()
+  @MinLength(1)
+  documentId!: string;
+
+  @ApiPropertyOptional({ description: '复用历史 parseRunId 重跑规则，无需重复 OCR' })
+  @IsOptional()
+  @IsString()
+  parseRunId?: string;
+
+  @ApiPropertyOptional({ enum: DOCUMENT_FORMATS, default: 'pdf' })
+  @IsOptional()
+  @IsIn(DOCUMENT_FORMATS)
+  fileFormat?: DocumentFormat;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
+
+  @ApiPropertyOptional({ description: '文件内容的 base64 编码' })
+  @IsOptional()
+  @IsString()
+  fileBase64?: string;
+
+  @ApiPropertyOptional({ description: 'MinIO 中已上传的对象键' })
+  @IsOptional()
+  @IsString()
+  minioObjectKey?: string;
+
+  @ApiPropertyOptional({ enum: PARSER_TYPES })
+  @IsOptional()
+  @IsIn(PARSER_TYPES)
+  parserType?: DocumentParserType;
+
+  @ApiPropertyOptional({ default: true, description: '是否启用 E7 大模型批量语境判定' })
+  @IsOptional()
+  @IsBoolean()
+  enableContextJudge?: boolean;
+
+  @ApiPropertyOptional({ default: true, description: '是否输出完整 URL 类型' })
+  @IsOptional()
+  @IsBoolean()
+  includeUrls?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: '自定义良性白名单域名' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  allowlistDomains?: string[];
+
+  @ApiPropertyOptional({ enum: ['deepseek', 'glm', 'gemini', 'vllm'] })
+  @IsOptional()
+  @IsIn(['deepseek', 'glm', 'gemini', 'vllm'])
+  provider?: LlmProviderName;
 }

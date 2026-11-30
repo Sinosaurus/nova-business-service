@@ -44,7 +44,35 @@ interface RawTextSegment {
 }
 
 /**
- * 本地电子版 PDF 解析器（基于 pdfjs-dist），输出归一化 bbox 定位器。
+ * 按技术设计 v1.1 §7.9：为文字层片段按全角(1.0)/半角(0.5)字宽比例估算逐字符坐标框，
+ * 支撑前端高亮精确到 IOC 字符串本身而非整行。
+ */
+function charWidthWeight(ch: string): number {
+  const code = ch.charCodeAt(0);
+  if (code <= 0x007f) return 0.5;
+  return 1;
+}
+
+export function estimateSegmentCharRects(text: string, bbox: NormalizedBBox): NormalizedBBox[] {
+  if (text.length === 0) return [];
+  const [x0, y0, x1, y1] = bbox;
+  const totalWidth = Math.max(0, x1 - x0);
+  const weights = Array.from(text, charWidthWeight);
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || text.length;
+
+  const rects: NormalizedBBox[] = [];
+  let cursor = x0;
+  for (const weight of weights) {
+    const span = (totalWidth * weight) / totalWeight;
+    const nextCursor = cursor + span;
+    rects.push([clamp01(cursor), y0, clamp01(nextCursor), y1]);
+    cursor = nextCursor;
+  }
+  return rects;
+}
+
+/**
+ * 本地电子版 PDF 解析器（基于 pdfjs-dist），输出归一化 bbox 与逐字符 charRects。
  */
 @Injectable()
 export class PdfJsParser implements DocumentParserProvider {
@@ -150,11 +178,33 @@ export class PdfJsParser implements DocumentParserProvider {
 
     return lines.map((line, index) => {
       const ordered = line.toSorted((a, b) => a.bbox[0] - b.bbox[0]);
+      const textParts: string[] = [];
+      const charRects: NormalizedBBox[] = [];
+
+      for (let i = 0; i < ordered.length; i += 1) {
+        const seg = ordered[i];
+        if (!seg) continue;
+        if (i > 0) {
+          const prev = ordered[i - 1];
+          textParts.push(' ');
+          charRects.push([
+            prev ? prev.bbox[2] : seg.bbox[0],
+            seg.bbox[1],
+            Math.max(prev ? prev.bbox[2] : seg.bbox[0], seg.bbox[0]),
+            seg.bbox[3],
+          ]);
+        }
+        textParts.push(seg.text);
+        charRects.push(...estimateSegmentCharRects(seg.text, seg.bbox));
+      }
+
       return {
         blockId: `p${page}_b${index + 1}`,
         unitIndex: page,
         type: 'text',
-        text: ordered.map((s) => s.text).join(' '),
+        textSource: 'text_layer',
+        text: textParts.join(''),
+        charRects,
         locator: {
           kind: 'bbox',
           page,

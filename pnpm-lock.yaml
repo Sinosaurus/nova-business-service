@@ -131,6 +131,9 @@ importers:
       ioredis:
         specifier: 5.7.0
         version: 5.7.0
+      ipaddr.js:
+        specifier: ^2.2.0
+        version: 2.5.0
       langchain:
         specifier: 1.6.8
         version: 1.6.8(@langchain/core@1.5.1(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.211.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.5.0(@opentelemetry/api@1.9.1))(openai@7.55.0(undici@7.29.0)(zod@4.4.3)))(@opentelemetry/api@1.9.1)(@opentelemetry/exporter-trace-otlp-proto@0.211.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.5.0(@opentelemetry/api@1.9.1))(openai@7.55.0(undici@7.29.0)(zod@4.4.3))
@@ -149,6 +152,9 @@ importers:
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
+      tldts:
+        specifier: ^7.0.19
+        version: 7.4.10
       typeorm:
         specifier: 0.3.31
         version: 0.3.31(ioredis@5.7.0)(pg@8.23.0)(ts-node@10.9.2(@types/node@26.2.0)(typescript@5.9.2))
@@ -5185,6 +5191,13 @@ packages:
   tinypool@2.1.0:
     resolution: {integrity: sha512-Pugqs6M0m7Lv1I7FtxN4aoyToKg1C4tu+/381vH35y8oENM/Ai7f7C4StcoK4/+BSw9ebcS8jRiVrORFKCALLw==}
     engines: {node: ^20.0.0 || >=22.0.0}
+
+  tldts-core@7.4.10:
+    resolution: {integrity: sha512-KnQjp53ZekKgm/r3l+u8kJGGzYgrWdP8+Mql7a4vijh2WE0IrZWspQj/TpTxDho/YxO+AnOZnIjQcCD+q6iJsw==}
+
+  tldts@7.4.10:
+    resolution: {integrity: sha512-GgouD1B+sWwvkaEq8vXC15DjQitxbvs12oIXELpconwm+Tg3zfcEv4jgzq3vtKverDXsg3VI8aRgNL2Nra0Iog==}
+    hasBin: true
 
   tmpl@1.0.5:
     resolution: {integrity: sha512-3f0uOEAQwIqGuWW2MVzYg8fV/QNnc/IpuJNG837rLuczAaLVHslWHZQj4IGiEl5Hs3kkbhwL9Ab7Hrsmuj+Smw==}
@@ -10656,6 +10669,12 @@ snapshots:
       picomatch: 4.0.5
 
   tinypool@2.1.0: {}
+
+  tldts-core@7.4.10: {}
+
+  tldts@7.4.10:
+    dependencies:
+      tldts-core: 7.4.10
 
   tmpl@1.0.5: {}
 

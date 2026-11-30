@@ -48,6 +48,15 @@ const appConfigProvider: Provider = {
       if (process.env.GLM_API_KEY) {
         llmOverrides.glm = { apiKey: process.env.GLM_API_KEY };
       }
+      if (process.env.VLLM_BASE_URL || process.env.VLLM_MODEL) {
+        llmOverrides.vllm = {
+          ...(process.env.VLLM_API_KEY ? { apiKey: process.env.VLLM_API_KEY } : {}),
+          ...(process.env.VLLM_BASE_URL ? { baseUrl: process.env.VLLM_BASE_URL } : {}),
+          ...(process.env.VLLM_MODEL
+            ? { chatModel: process.env.VLLM_MODEL, visionModel: process.env.VLLM_MODEL }
+            : {}),
+        };
+      }
       if (Object.keys(llmOverrides).length > 0) {
         localOverrides.llm = llmOverrides;
       }

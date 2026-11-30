@@ -5,6 +5,8 @@ import { BusinessModule } from '../business/business.module';
 import { AgentController } from './agent.controller';
 import { AgentService } from './agent.service';
 import { PdfAgentGraph } from './graph/pdf-agent.graph';
+import { IocContextService } from './ioc/ioc-context.service';
+import { IocRulesEngine } from './ioc/ioc-rules.engine';
 import { LlmRouterService } from './llm/llm-router.service';
 import { DocumentParserRegistry } from './pdf/document-parser.registry';
 import { HttpOcrLayoutParser } from './pdf/http-ocr-layout.parser';
@@ -21,8 +23,8 @@ const isLocalStandalone =
   process.env.LOCAL_STANDALONE === 'true' && process.env.NODE_ENV !== 'production';
 
 /**
- * 独立智能体模块：封装 LangChain / LangGraph 编排、DeepSeek / GLM / Gemini 路由、
- * 多格式多引擎解析注册中心（含 OCR 并排对比）、多态定位反推以及按次绑定持久化。
+ * 独立智能体模块：封装规则优先 IOC 抽取流水线（E1-E5/E7/E9）、LangGraph 通用抽取编排、
+ * DeepSeek / GLM / Gemini / vLLM(Qwen3-VL) 路由、多格式多引擎解析与按次绑定持久化。
  */
 @Module({
   imports: [
@@ -42,6 +44,8 @@ const isLocalStandalone =
   providers: [
     LlmRouterService,
     LocatorGrounder,
+    IocRulesEngine,
+    IocContextService,
     PdfJsParser,
     PlainTextParser,
     HttpOcrLayoutParser,
@@ -51,6 +55,12 @@ const isLocalStandalone =
     PdfAgentGraph,
     AgentService,
   ],
-  exports: [AgentService, LocatorGrounder, LlmRouterService, DocumentParserRegistry],
+  exports: [
+    AgentService,
+    IocRulesEngine,
+    LocatorGrounder,
+    LlmRouterService,
+    DocumentParserRegistry,
+  ],
 })
 export class AgentModule {}

@@ -45,6 +45,33 @@ export class McpServerFactory {
     });
 
     server.registerTool(
+      'document_extract_iocs',
+      {
+        title: '规则为主、大模型辅助的 IOC（IP/域名/URL/Hash）抽取与字符级定位',
+        description:
+          '从 PDF 或多格式文档中抽取 IPv4/IPv6、域名、URL、MD5/SHA1/SHA256/SHA512，自动还原 hxxp[:]/[.] 去污写法、拼接跨行 Hash/URL、标注误报标签，并输出字符级高精度 bbox 与可选大模型语境判定。支持传 parseRunId 免重跑 OCR。',
+        inputSchema: {
+          documentId: z.string().min(1).describe('文档唯一标识'),
+          parseRunId: z.string().uuid().optional().describe('复用历史 parseRunId 重跑规则'),
+          fileFormat: DocumentFormatEnum.optional().describe('文件格式，默认 pdf'),
+          fileBase64: z.string().optional().describe('文件内容的 base64 编码'),
+          minioObjectKey: z.string().optional().describe('MinIO 中已上传的对象键'),
+          parserType: ParserTypeEnum.optional().describe('可选指定解析/OCR 引擎'),
+          enableContextJudge: z.boolean().optional().describe('是否启用 E7 大模型批量语境判定'),
+          includeUrls: z.boolean().optional().describe('是否同时输出完整 URL 类型'),
+          allowlistDomains: z.array(z.string()).optional().describe('自定义良性白名单域名'),
+          provider: z.enum(['deepseek', 'glm', 'gemini', 'vllm']).optional(),
+        },
+      },
+      async (args) => {
+        const result = await this.agentService.extractIocs(args);
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        };
+      },
+    );
+
+    server.registerTool(
       'document_extract_with_locator',
       {
         title: '多格式文档关键内容提取与原文定位',
@@ -86,7 +113,7 @@ export class McpServerFactory {
           minioObjectKey: z.string().optional().describe('MinIO 中已上传的对象键'),
           parsers: z.array(ParserTypeEnum).min(1).describe('待对比的解析引擎列表'),
           fields: z.array(FieldSpecSchema).min(1).describe('用于评测提取准确率的字段列表'),
-          provider: z.enum(['deepseek', 'glm', 'gemini']).optional(),
+          provider: z.enum(['deepseek', 'glm', 'gemini', 'vllm']).optional(),
           enableVision: z.boolean().optional(),
         },
       },

@@ -26,6 +26,15 @@ export class LlmRouterService {
     const provider = preferredProvider ?? llm.defaultProvider;
 
     if (role === 'vision') {
+      if (provider === 'vllm') {
+        return {
+          provider: 'vllm',
+          modelName: llm.vllm.visionModel,
+          baseUrl: llm.vllm.baseUrl,
+          apiKey: llm.vllm.apiKey,
+          timeoutMs: llm.vllm.timeoutMs,
+        };
+      }
       if (provider === 'gemini' || (!llm.glm.apiKey.trim() && llm.gemini.apiKey.trim())) {
         return {
           provider: 'gemini',
@@ -41,6 +50,16 @@ export class LlmRouterService {
         baseUrl: llm.glm.baseUrl,
         apiKey: llm.glm.apiKey,
         timeoutMs: llm.glm.timeoutMs,
+      };
+    }
+
+    if (provider === 'vllm') {
+      return {
+        provider: 'vllm',
+        modelName: llm.vllm.chatModel,
+        baseUrl: llm.vllm.baseUrl,
+        apiKey: llm.vllm.apiKey,
+        timeoutMs: llm.vllm.timeoutMs,
       };
     }
 

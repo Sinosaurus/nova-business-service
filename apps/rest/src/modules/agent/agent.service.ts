@@ -1,9 +1,13 @@
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@nova-cbb/config';
 import type { Client as MinioClient } from 'minio';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { MINIO } from '../../infra/minio/minio.module';
 import { PdfAgentGraph } from './graph/pdf-agent.graph';
+import { IocContextService } from './ioc/ioc-context.service';
+import { IocRulesEngine } from './ioc/ioc-rules.engine';
+import type { IocExtractionRequest, IocExtractionResult } from './ioc/ioc.types';
+import { LlmRouterService } from './llm/llm-router.service';
 import { DocumentParserRegistry } from './pdf/document-parser.registry';
 import { LocatorGrounder } from './pdf/locator-grounder';
 import { ParseRunRepository, type StoredParseRunDetail } from './persistence/parse-run.repository';
@@ -18,6 +22,11 @@ import type {
   ExtractedFieldResult,
   ParsedDocument,
 } from './types/document-grounding.types';
+
+function escapeCsv(val: string | number | null | undefined): string {
+  const s = val === null || val === undefined ? '' : String(val);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
 
 function computeAverageConfidence(fields: ExtractedFieldResult[]): number {
   const scores = fields.flatMap((f) => f.citations.map((c) => c.confidence));
@@ -36,6 +45,9 @@ export class AgentService {
     private readonly graph: PdfAgentGraph,
     private readonly parserRegistry: DocumentParserRegistry,
     private readonly locatorGrounder: LocatorGrounder,
+    private readonly iocRules: IocRulesEngine,
+    private readonly iocContext: IocContextService,
+    private readonly llmRouter: LlmRouterService,
     private readonly parseRunRepo: ParseRunRepository,
     private readonly appConfig: AppConfigService,
     @Optional() @Inject(MINIO) private readonly minio: MinioClient | null = null,
@@ -161,8 +173,134 @@ export class AgentService {
     };
   }
 
+  /**
+   * 首批核心场景：规则为主、大模型为辅的 IOC（IP/域名/URL/Hash）抽取流水线（v1.1 §7）。
+   * 支持传 parseRunId 直接复用已落库解析块重跑规则，无需重复 OCR；高亮精确到字符级 bbox。
+   */
+  async extractIocs(request: IocExtractionRequest): Promise<IocExtractionResult> {
+    const startedAt = Date.now();
+    let parsed: ParsedDocument;
+    let parseRunId = request.parseRunId?.trim();
+    const resolvedModel = this.llmRouter.resolveConfig('extraction', request.provider);
+
+    if (parseRunId) {
+      parsed = await this.parseRunRepo.loadParsedDocument(parseRunId);
+    } else {
+      const fileFormat = request.fileFormat ?? 'pdf';
+      const fileBuffer = await this.resolveFileBuffer(request.fileBase64, request.minioObjectKey);
+      const resolvedParser = this.parserRegistry.resolveParserType(fileFormat, request.parserType);
+      const fileSha256 = createHash('sha256').update(fileBuffer).digest('hex');
+
+      parseRunId = await this.parseRunRepo.createRun({
+        documentId: request.documentId,
+        fileFormat,
+        mimeType: request.mimeType,
+        fileSha256,
+        minioObjectKey: request.minioObjectKey,
+        parserType: resolvedParser,
+        llmProvider: resolvedModel.provider,
+        llmModel: resolvedModel.modelName,
+      });
+
+      try {
+        parsed = await this.parserRegistry.parse(
+          {
+            documentId: request.documentId,
+            fileFormat,
+            mimeType: request.mimeType,
+            buffer: fileBuffer,
+          },
+          resolvedParser,
+        );
+      } catch (error) {
+        await this.parseRunRepo.failRun(
+          parseRunId,
+          error instanceof Error ? error.message : String(error),
+          Date.now() - startedAt,
+        );
+        throw error;
+      }
+    }
+
+    const ruleOutput = this.iocRules.extract(parsed, {
+      includeUrls: request.includeUrls,
+      allowlistDomains: request.allowlistDomains,
+    });
+
+    let iocs = ruleOutput.iocs;
+    let contextJudgeUsed = false;
+    if (request.enableContextJudge !== false) {
+      const enriched = await this.iocContext.enrichContext(iocs, request.provider);
+      iocs = enriched.iocs;
+      contextJudgeUsed = enriched.used;
+    }
+
+    const durationMs = Date.now() - startedAt;
+    if (!request.parseRunId) {
+      const persistedFields: ExtractedFieldResult[] = iocs.map((ioc) => ({
+        key: ioc.type,
+        label: ioc.id,
+        value: ioc.value,
+        rawValue: ioc.occurrences[0]?.raw ?? ioc.value,
+        category: ioc.context?.verdict ?? ioc.status,
+        contextNote: ioc.context?.reason ?? (ioc.tags.length > 0 ? ioc.tags.join(',') : null),
+        exactQuote: ioc.occurrences[0]?.raw ?? ioc.value,
+        citations: ioc.occurrences.map((occ) => ({
+          unitIndex: occ.unitIndex,
+          blockIds: [occ.anchorId],
+          locators: occ.locators,
+          page: occ.page,
+          bboxes: occ.bboxes,
+          mergedBbox: occ.mergedBbox,
+          matchedText: occ.raw,
+          confidence: ioc.confidence,
+          matchStrategy: 'exact',
+        })),
+      }));
+
+      await this.parseRunRepo.completeRun({
+        parseRunId,
+        parsedDocument: parsed,
+        fields: persistedFields,
+        summary: `IOC 抽取完成：有效 ${iocs.length} 条（已校验 ${ruleOutput.summary.verified}，待复核 ${ruleOutput.summary.needsReview}），已过滤误报 ${ruleOutput.summary.filtered} 条`,
+        durationMs,
+      });
+    }
+
+    return {
+      parseRunId,
+      documentId: parsed.documentId,
+      fileFormat: parsed.fileFormat,
+      unitCount: parsed.unitCount,
+      parser: parsed.parser,
+      contextJudgeUsed,
+      durationMs,
+      summary: ruleOutput.summary,
+      iocs,
+      filtered: ruleOutput.filtered,
+    };
+  }
+
   getParseRun(parseRunId: string): Promise<StoredParseRunDetail> {
     return this.parseRunRepo.getRunDetail(parseRunId);
+  }
+
+  async exportParseRunAsCsv(parseRunId: string): Promise<string> {
+    const detail = await this.parseRunRepo.getRunDetail(parseRunId);
+    const header = ['key', 'value', 'rawValue', 'category', 'page', 'bbox', 'exactQuote'].join(',');
+    const rows = detail.fields.map((f) => {
+      const firstCite = f.citations[0];
+      return [
+        escapeCsv(f.key),
+        escapeCsv(f.value),
+        escapeCsv(f.rawValue),
+        escapeCsv(f.category),
+        escapeCsv(firstCite?.page ?? firstCite?.unitIndex ?? ''),
+        escapeCsv(firstCite?.mergedBbox ? JSON.stringify(firstCite.mergedBbox) : ''),
+        escapeCsv(f.exactQuote),
+      ].join(',');
+    });
+    return [header, ...rows].join('\n');
   }
 
   private async resolveFileBuffer(fileBase64?: string, minioObjectKey?: string): Promise<Buffer> {

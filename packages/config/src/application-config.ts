@@ -7,7 +7,7 @@ import {
 } from './config-object';
 
 /** schema 或归一化出现不兼容变化时递增，使旧缓存自动失效。 */
-export const APPLICATION_CONFIG_SCHEMA_VERSION = 9;
+export const APPLICATION_CONFIG_SCHEMA_VERSION = 10;
 
 const section = <T extends z.ZodRawShape>(shape: T) =>
   z.preprocess((value) => (value === undefined ? {} : value), z.strictObject(shape));
@@ -191,7 +191,7 @@ const schema = z.strictObject({
     timeoutMs: number(3000).pipe(z.number().int().min(100).max(60_000)),
   }),
   llm: section({
-    defaultProvider: z.enum(['deepseek', 'glm', 'gemini']).default('deepseek'),
+    defaultProvider: z.enum(['deepseek', 'glm', 'gemini', 'vllm']).default('deepseek'),
     deepseek: section({
       apiKey: z.string().default(''),
       baseUrl: z.string().url().default('https://api.deepseek.com/v1'),
@@ -213,11 +213,20 @@ const schema = z.strictObject({
       visionModel: z.string().default('gemini-3.8-flash'),
       timeoutMs: number(120_000).pipe(z.number().int().min(1_000).max(300_000)),
     }),
+    vllm: section({
+      apiKey: z.string().default('EMPTY'),
+      baseUrl: z.string().url().default('http://localhost:8000/v1'),
+      chatModel: z.string().default('Qwen/Qwen3-VL-8B-Instruct'),
+      visionModel: z.string().default('Qwen/Qwen3-VL-8B-Instruct'),
+      timeoutMs: number(120_000).pipe(z.number().int().min(1_000).max(300_000)),
+    }),
   }),
   ocr: section({
     defaultProvider: z
       .enum(['pdfjs', 'http', 'mineru', 'paddleocr', 'glm-layout'])
       .default('pdfjs'),
+    /** IOC 场景下默认关闭图表解读（按技术设计 v1.1 §7.13） */
+    figureInterpretation: stringBoolean(false),
     http: section({
       baseUrl: z.string().url().default('http://localhost:8000'),
       parsePath: z.string().startsWith('/').default('/api/v1/document/parse'),

@@ -1,7 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AgentService } from './agent.service';
-import { CompareParsersDto, ExtractDocumentDto, LocateDocumentDto } from './dto/extract-pdf.dto';
+import {
+  CompareParsersDto,
+  ExtractDocumentDto,
+  ExtractIocDto,
+  LocateDocumentDto,
+} from './dto/extract-pdf.dto';
+import type { IocExtractionResult } from './ioc/ioc.types';
 import type { StoredParseRunDetail } from './persistence/parse-run.repository';
 import type {
   DocumentCompareResult,
@@ -15,9 +22,18 @@ import type {
 export class AgentController {
   constructor(private readonly agentService: AgentService) {}
 
+  @Post('ioc-extract')
+  @ApiOperation({
+    summary:
+      '首批 IOC 抽取流水线（规则为主、大模型批量语境判定为辅，精确到字符级 bbox，支持复用 parseRunId 免重跑 OCR）',
+  })
+  extractIocs(@Body() body: ExtractIocDto): Promise<IocExtractionResult> {
+    return this.agentService.extractIocs(body);
+  }
+
   @Post('extract')
   @ApiOperation({
-    summary: '解析多格式文档、提取关键内容、反推原文定位（bbox/单元格/段落/行偏移）并按次持久化',
+    summary: '通用字段抽取：解析多格式文档、提取关键内容、反推原文定位并按次持久化',
   })
   extract(@Body() body: ExtractDocumentDto): Promise<DocumentExtractionResult> {
     return this.agentService.extractDocument(body);
@@ -45,5 +61,26 @@ export class AgentController {
     @Param('parseRunId', ParseUUIDPipe) parseRunId: string,
   ): Promise<StoredParseRunDetail> {
     return this.agentService.getParseRun(parseRunId);
+  }
+
+  @Get('runs/:parseRunId/export')
+  @ApiOperation({ summary: '导出指定 parseRunId 的提取结果（支持 json / csv）' })
+  @ApiQuery({ name: 'format', required: false, enum: ['json', 'csv'] })
+  async exportParseRun(
+    @Param('parseRunId', ParseUUIDPipe) parseRunId: string,
+    @Query('format') format: 'json' | 'csv' = 'json',
+    @Res() res: Response,
+  ): Promise<void> {
+    if (format === 'csv') {
+      const csv = await this.agentService.exportParseRunAsCsv(parseRunId);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="parse-run-${parseRunId}.csv"`);
+      res.send(csv);
+      return;
+    }
+
+    const detail = await this.agentService.getParseRun(parseRunId);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.json(detail);
   }
 }

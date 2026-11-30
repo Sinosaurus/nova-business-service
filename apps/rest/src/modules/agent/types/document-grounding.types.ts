@@ -55,17 +55,23 @@ export type SourceLocator =
       endLine?: number;
     };
 
+export type TextSource = 'text_layer' | 'ocr' | 'vlm';
+
 export interface DocumentBlock {
   blockId: string;
   /** 逻辑单元序号（PDF 页码 / PPT 页码 / Excel Sheet 序号，从 1 开始） */
   unitIndex: number;
   type: DocumentBlockType;
+  /** 文本来源：PDF 原生文字层 / OCR / VLM（决定 IOC 置信度与是否需要二次复核） */
+  textSource?: TextSource;
   /** OCR 或原生解析提取出的原始文本 */
   text: string;
-  /** GLM 多模态对图片块补全的语义文本（保留原始 locator/bbox） */
+  /** GLM / Qwen-VL 多模态对图片块补全的语义文本（保留原始 locator/bbox） */
   visionText?: string;
   locator: SourceLocator;
-  /** 图片块切片 base64，用于 GLM 多模态识图 */
+  /** 与 text 逐字符对应的归一化坐标框（用于字符级高精度高亮） */
+  charRects?: NormalizedBBox[];
+  /** 图片块切片 base64，用于多模态识图 */
   imageBase64?: string;
   metadata?: Record<string, unknown>;
 }
@@ -127,7 +133,7 @@ export interface ExtractedFieldResult {
   citations: GroundedCitation[];
 }
 
-export type LlmProviderName = 'deepseek' | 'glm' | 'gemini';
+export type LlmProviderName = 'deepseek' | 'glm' | 'gemini' | 'vllm';
 
 export type ParseRunStatus = 'pending' | 'parsing' | 'extracting' | 'completed' | 'failed';
 
