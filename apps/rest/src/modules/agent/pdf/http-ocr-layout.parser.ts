@@ -107,6 +107,12 @@ export class HttpOcrLayoutParser {
       }
 
       const payload = (await response.json()) as RemoteOcrResponse;
+      if (!Array.isArray(payload.blocks)) {
+        throw new Error(
+          `OCR engine "${engine}" returned malformed payload: blocks must be an array`,
+        );
+      }
+
       const units: DocumentUnitInfo[] =
         payload.units ??
         (payload.pages ?? []).map((p) => ({ index: p.page, width: p.width, height: p.height }));
@@ -130,10 +136,9 @@ export class HttpOcrLayoutParser {
         };
       });
 
+      const maxBlockUnit = blocks.reduce((max, b) => (b.unitIndex > max ? b.unitIndex : max), 0);
       const unitCount =
-        payload.unitCount ??
-        payload.pageCount ??
-        Math.max(units.length, ...blocks.map((b) => b.unitIndex), 0);
+        payload.unitCount ?? payload.pageCount ?? Math.max(units.length, maxBlockUnit);
 
       return {
         documentId: input.documentId,

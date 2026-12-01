@@ -72,6 +72,7 @@ export class IocContextService {
       .withStructuredOutput(IocContextBatchSchema);
 
     const judgmentById = new Map<string, IocContextJudgment>();
+    let anyBatchSucceeded = false;
 
     for (let i = 0; i < iocs.length; i += BATCH_SIZE) {
       const batch = iocs.slice(i, i + BATCH_SIZE);
@@ -83,30 +84,42 @@ export class IocContextService {
         localContext: ioc.occurrences[0]?.localContext ?? ioc.occurrences[0]?.raw ?? '',
       }));
 
-      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential batches prevent free-tier/GPU rate limit spikes.
-      const output = await model.invoke([
-        [
-          'system',
-          '你是威胁情报分析专家。请根据每个 IOC 的局部上下文判定其语境角色（verdict 与 role）。' +
-            '注意区分：恶意攻击设施（malicious）、公开参考/政策链接（reference）、受害方资产（victim）、文档示例（example）。' +
-            '严禁修改 IOC 值，仅对传入的每个 id 输出判定结果。',
-        ],
-        ['human', JSON.stringify(payload, null, 2)],
-      ]);
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential batches prevent free-tier/GPU rate limit spikes.
+        const output = await model.invoke([
+          [
+            'system',
+            '你是威胁情报分析专家。请根据每个 IOC 的局部上下文判定其语境角色（verdict 与 role）。' +
+              '注意区分：恶意攻击设施（malicious）、公开参考/政策链接（reference）、受害方资产（victim）、文档示例（example）。' +
+              '严禁修改 IOC 值，仅对传入的每个 id 输出判定结果。',
+          ],
+          ['human', JSON.stringify(payload, null, 2)],
+        ]);
 
-      for (const item of output.judgments) {
-        judgmentById.set(item.id, {
-          verdict: item.verdict,
-          role: item.role,
-          malwareFamily: item.malwareFamily ?? null,
-          threatActor: item.threatActor ?? null,
-          reason: item.reason,
-        });
+        anyBatchSucceeded = true;
+        for (const item of output.judgments) {
+          judgmentById.set(item.id, {
+            verdict: item.verdict,
+            role: item.role,
+            malwareFamily: item.malwareFamily ?? null,
+            threatActor: item.threatActor ?? null,
+            reason: item.reason,
+          });
+        }
+      } catch (error) {
+        this.logger.warn(
+          'E7 IOC context judgment batch failed; degrading to rule-only output for batch',
+          {
+            batchStart: i,
+            batchSize: batch.length,
+            error: error instanceof Error ? error.message : String(error),
+          },
+        );
       }
     }
 
     return {
-      used: true,
+      used: anyBatchSucceeded,
       iocs: iocs.map((ioc) => ({
         ...ioc,
         context: judgmentById.get(ioc.id),

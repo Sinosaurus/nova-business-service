@@ -1,96 +1,54 @@
 import { z } from 'zod';
 
-/** 调用方与提供方共享的稳定运行时契约；严禁从这里导出持久化 Entity。 */
-export const TodoViewSchema = z
+/** 调用方与提供方共享的稳定运行时契约；严禁从这里导出持久化 Entity 或框架依赖。 */
+
+export const DocumentFormatSchema = z.enum([
+  'pdf',
+  'image',
+  'docx',
+  'xlsx',
+  'pptx',
+  'markdown',
+  'text',
+  'html',
+]);
+
+export const ParserTypeSchema = z.enum([
+  'pdfjs',
+  'plain-text',
+  'http',
+  'mineru',
+  'paddleocr',
+  'glm-layout',
+]);
+
+export const LlmProviderSchema = z.enum(['deepseek', 'glm', 'gemini', 'vllm']);
+
+export const IocTypeSchema = z.enum([
+  'ipv4',
+  'ipv6',
+  'domain',
+  'url',
+  'md5',
+  'sha1',
+  'sha256',
+  'sha512',
+]);
+
+export const MqMessageEnvelopeSchema = z
   .object({
-    id: z.uuid(),
-    title: z.string().min(1).max(200),
-    completed: z.boolean(),
-    createdBy: z.string().min(1).max(128),
-    updatedBy: z.string().min(1).max(128),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
+    messageId: z.string().min(1).max(128),
+    eventType: z.string().min(1).max(128),
+    sourceService: z.string().min(1).max(128),
+    traceId: z.string().max(128).optional(),
+    timestamp: z.iso.datetime(),
+    schemaVersion: z.string().min(1).max(32),
+    payload: z.unknown(),
   })
   .strict();
 
-export const TodoViewListSchema = z.array(TodoViewSchema);
-
-export const CreateTodoRequestSchema = z
-  .object({ title: z.string().trim().min(1).max(200) })
-  .strict();
-
-export const UpdateTodoRequestSchema = z
-  .object({
-    title: z.string().trim().min(1).max(200).optional(),
-    completed: z.boolean().optional(),
-  })
-  .strict()
-  .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
-
-export type TodoView = z.infer<typeof TodoViewSchema>;
-export type CreateTodoRequest = z.infer<typeof CreateTodoRequestSchema>;
-export type UpdateTodoRequest = z.infer<typeof UpdateTodoRequestSchema>;
-
-export const OrderStatusSchema = z.enum(['pending', 'confirmed', 'cancelled']);
-
-export const IdempotencyKeySchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(128)
-  .regex(/^[\w.:/-]+$/u, 'Idempotency key must contain URL-safe characters');
-
-export const OrderLineRequestSchema = z
-  .object({
-    sku: z.string().trim().min(1).max(64),
-    quantity: z.int().min(1).max(100),
-    unitPriceCents: z.int().min(0).max(99_999_999),
-  })
-  .strict();
-
-export const PlaceOrderRequestSchema = z
-  .object({
-    customerId: z.string().trim().min(1).max(128),
-    lines: z.array(OrderLineRequestSchema).min(1).max(100),
-  })
-  .strict();
-
-export const ConfirmOrderRequestSchema = z.object({ expectedVersion: z.int().min(1) }).strict();
-
-export const CancelOrderRequestSchema = z
-  .object({
-    expectedVersion: z.int().min(1),
-    reason: z.string().trim().min(1).max(500),
-  })
-  .strict();
-
-export const OrderViewSchema = z
-  .object({
-    id: z.uuid(),
-    customerId: z.string().min(1).max(128),
-    status: OrderStatusSchema,
-    lines: z.array(OrderLineRequestSchema).min(1).max(100),
-    totalAmountCents: z.int().min(0),
-    version: z.int().min(1),
-    cancellationReason: z.string().max(500).nullable(),
-    createdBy: z.string().min(1).max(128),
-    updatedBy: z.string().min(1).max(128),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
-  })
-  .strict();
-
-export const PlaceOrderResultSchema = z
-  .object({
-    order: OrderViewSchema,
-    replayed: z.boolean(),
-  })
-  .strict();
-
-export type OrderStatus = z.infer<typeof OrderStatusSchema>;
-export type OrderLineRequest = z.infer<typeof OrderLineRequestSchema>;
-export type PlaceOrderRequest = z.infer<typeof PlaceOrderRequestSchema>;
-export type ConfirmOrderRequest = z.infer<typeof ConfirmOrderRequestSchema>;
-export type CancelOrderRequest = z.infer<typeof CancelOrderRequestSchema>;
-export type OrderView = z.infer<typeof OrderViewSchema>;
-export type PlaceOrderResult = z.infer<typeof PlaceOrderResultSchema>;
+export type DocumentFormatContract = z.infer<typeof DocumentFormatSchema>;
+export type ParserTypeContract = z.infer<typeof ParserTypeSchema>;
+export type LlmProviderContract = z.infer<typeof LlmProviderSchema>;
+export type IocTypeContract = z.infer<typeof IocTypeSchema>;
+export type MqMessageEnvelopeContract = z.infer<typeof MqMessageEnvelopeSchema>;

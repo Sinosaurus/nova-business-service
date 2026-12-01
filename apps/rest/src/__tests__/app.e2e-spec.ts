@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { DatabaseModule } from '../infra/database/database.module';
 import { MinioModule } from '../infra/minio/minio.module';
+import { MqModule } from '../infra/mq/mq.module';
 import { RedisModule } from '../infra/redis/redis.module';
 import { AgentModule } from '../modules/agent/agent.module';
 import { BusinessModule } from '../modules/business/business.module';
@@ -22,6 +23,7 @@ describe('Nova Business Service bootstrap (smoke)', () => {
       DatabaseModule,
       MinioModule,
       RedisModule,
+      MqModule,
       BusinessModule,
       AgentModule,
       McpModule,

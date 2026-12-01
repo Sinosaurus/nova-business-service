@@ -1,4 +1,5 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { isHealthCheckUrl } from '@nova-cbb/logger';
 import { catchError, Observable, tap, throwError } from 'rxjs';
 import { AuditServiceClient } from '@nova-cbb/service-clients';
 import type { AuthenticatedUser } from '../auth/current-user';
@@ -11,13 +12,14 @@ export class AuditInterceptor implements NestInterceptor {
     const startedAt = Date.now();
     const request = context.switchToHttp().getRequest<{
       method: string;
+      url?: string;
       headers: Record<string, string | string[] | undefined>;
       route?: { path?: string };
       params?: { id?: string };
       user?: AuthenticatedUser;
       id?: string;
     }>();
-    if (/(?:^|\/)health(?:\/|$)/.test(request.route?.path ?? '')) return next.handle();
+    if (isHealthCheckUrl(request.url ?? request.route?.path)) return next.handle();
     const header = (name: string): string | undefined => {
       const value = request.headers[name];
       return typeof value === 'string' ? value : undefined;

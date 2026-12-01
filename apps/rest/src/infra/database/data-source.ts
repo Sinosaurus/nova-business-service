@@ -31,6 +31,12 @@ export default new DataSource({
   type: 'postgres',
   url: requiredEnvironment('MIGRATION_DATABASE_URL'),
   ssl: migrationSsl(),
+  applicationName: 'nova-business-migration-job',
+  extra: {
+    // 线上 DDL 拿不到锁时 5s 快速失败，防止锁队列雪崩阻塞业务读写
+    lock_timeout: 5_000,
+    statement_timeout: 120_000,
+  },
   entities: [DocumentParseRunEntity, DocumentParseBlockEntity, DocumentExtractionResultEntity],
   migrations: [`${__dirname}/migrations/*{.ts,.js}`],
   migrationsTableName: 'application_migrations',

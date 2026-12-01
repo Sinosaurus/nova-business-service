@@ -72,7 +72,11 @@ describe('AppConfigService', () => {
       {
         database: { url: 'postgresql://orders:strong-password@postgres.internal:5432/orders' },
         redis: { nodes: [{ host: 'redis.internal', port: 6379 }] },
-        minio: { accessKey: 'orders-service', secretKey: 'strong-secret' },
+        minio: {
+          endpoint: 'minio.internal',
+          accessKey: 'orders-service',
+          secretKey: 'strong-secret',
+        },
       },
       { environment: 'production' },
     );
@@ -84,7 +88,11 @@ describe('AppConfigService', () => {
     apollo.prepare.mockResolvedValue({
       database: { url: 'postgresql://app:app@postgres.internal:5432/orders' },
       redis: { nodes: [{ host: 'redis.internal', port: 6379 }] },
-      minio: { accessKey: 'orders-service', secretKey: 'strong-secret' },
+      minio: {
+        endpoint: 'minio.internal',
+        accessKey: 'orders-service',
+        secretKey: 'strong-secret',
+      },
     });
 
     await expect(service.refresh()).resolves.toBe(false);

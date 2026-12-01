@@ -23,9 +23,13 @@ import type {
   ParsedDocument,
 } from './types/document-grounding.types';
 
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
 function escapeCsv(val: string | number | null | undefined): string {
-  const s = val === null || val === undefined ? '' : String(val);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const raw = val === null || val === undefined ? '' : String(val);
+  // 防御 CSV 公式注入：以 = / + / - / @ / \t / \r 开头的值加前导单引号中和
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(neutralized) ? `"${neutralized.replace(/"/g, '""')}"` : neutralized;
 }
 
 function computeAverageConfidence(fields: ExtractedFieldResult[]): number {
@@ -182,6 +186,7 @@ export class AgentService {
     let parsed: ParsedDocument;
     let parseRunId = request.parseRunId?.trim();
     const resolvedModel = this.llmRouter.resolveConfig('extraction', request.provider);
+    const createdNewRun = !parseRunId;
 
     if (parseRunId) {
       parsed = await this.parseRunRepo.loadParsedDocument(parseRunId);
@@ -222,63 +227,76 @@ export class AgentService {
       }
     }
 
-    const ruleOutput = this.iocRules.extract(parsed, {
-      includeUrls: request.includeUrls,
-      allowlistDomains: request.allowlistDomains,
-    });
-
-    let iocs = ruleOutput.iocs;
-    let contextJudgeUsed = false;
-    if (request.enableContextJudge !== false) {
-      const enriched = await this.iocContext.enrichContext(iocs, request.provider);
-      iocs = enriched.iocs;
-      contextJudgeUsed = enriched.used;
-    }
-
-    const durationMs = Date.now() - startedAt;
-    if (!request.parseRunId) {
-      const persistedFields: ExtractedFieldResult[] = iocs.map((ioc) => ({
-        key: ioc.type,
-        label: ioc.id,
-        value: ioc.value,
-        rawValue: ioc.occurrences[0]?.raw ?? ioc.value,
-        category: ioc.context?.verdict ?? ioc.status,
-        contextNote: ioc.context?.reason ?? (ioc.tags.length > 0 ? ioc.tags.join(',') : null),
-        exactQuote: ioc.occurrences[0]?.raw ?? ioc.value,
-        citations: ioc.occurrences.map((occ) => ({
-          unitIndex: occ.unitIndex,
-          blockIds: [occ.anchorId],
-          locators: occ.locators,
-          page: occ.page,
-          bboxes: occ.bboxes,
-          mergedBbox: occ.mergedBbox,
-          matchedText: occ.raw,
-          confidence: ioc.confidence,
-          matchStrategy: 'exact',
-        })),
-      }));
-
-      await this.parseRunRepo.completeRun({
-        parseRunId,
-        parsedDocument: parsed,
-        fields: persistedFields,
-        summary: `IOC 抽取完成：有效 ${iocs.length} 条（已校验 ${ruleOutput.summary.verified}，待复核 ${ruleOutput.summary.needsReview}），已过滤误报 ${ruleOutput.summary.filtered} 条`,
-        durationMs,
+    try {
+      const ruleOutput = this.iocRules.extract(parsed, {
+        includeUrls: request.includeUrls,
+        allowlistDomains: request.allowlistDomains,
       });
-    }
 
-    return {
-      parseRunId,
-      documentId: parsed.documentId,
-      fileFormat: parsed.fileFormat,
-      unitCount: parsed.unitCount,
-      parser: parsed.parser,
-      contextJudgeUsed,
-      durationMs,
-      summary: ruleOutput.summary,
-      iocs,
-      filtered: ruleOutput.filtered,
-    };
+      let iocs = ruleOutput.iocs;
+      let contextJudgeUsed = false;
+      if (request.enableContextJudge !== false) {
+        const enriched = await this.iocContext.enrichContext(iocs, request.provider);
+        iocs = enriched.iocs;
+        contextJudgeUsed = enriched.used;
+      }
+
+      const durationMs = Date.now() - startedAt;
+      if (createdNewRun) {
+        const persistedFields: ExtractedFieldResult[] = iocs.map((ioc) => ({
+          key: ioc.type,
+          label: ioc.id,
+          value: ioc.value,
+          rawValue: ioc.occurrences[0]?.raw ?? ioc.value,
+          category: ioc.context?.verdict ?? ioc.status,
+          contextNote: ioc.context?.reason ?? (ioc.tags.length > 0 ? ioc.tags.join(',') : null),
+          exactQuote: ioc.occurrences[0]?.raw ?? ioc.value,
+          citations: ioc.occurrences.map((occ) => ({
+            unitIndex: occ.unitIndex,
+            blockIds: [occ.anchorId],
+            locators: occ.locators,
+            page: occ.page,
+            bboxes: occ.bboxes,
+            mergedBbox: occ.mergedBbox,
+            matchedText: occ.raw,
+            confidence: ioc.confidence,
+            matchStrategy: 'exact',
+          })),
+        }));
+
+        await this.parseRunRepo.completeRun({
+          parseRunId,
+          parsedDocument: parsed,
+          fields: persistedFields,
+          summary: `IOC 抽取完成：有效 ${iocs.length} 条（已校验 ${ruleOutput.summary.verified}，待复核 ${ruleOutput.summary.needsReview}），已过滤误报 ${ruleOutput.summary.filtered} 条`,
+          durationMs,
+        });
+      }
+
+      return {
+        parseRunId,
+        documentId: parsed.documentId,
+        fileFormat: parsed.fileFormat,
+        unitCount: parsed.unitCount,
+        parser: parsed.parser,
+        contextJudgeUsed,
+        durationMs,
+        summary: ruleOutput.summary,
+        iocs,
+        filtered: ruleOutput.filtered,
+      };
+    } catch (error) {
+      if (createdNewRun) {
+        await this.parseRunRepo
+          .failRun(
+            parseRunId,
+            error instanceof Error ? error.message : String(error),
+            Date.now() - startedAt,
+          )
+          .catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   getParseRun(parseRunId: string): Promise<StoredParseRunDetail> {
@@ -306,18 +324,39 @@ export class AgentService {
   private async resolveFileBuffer(fileBase64?: string, minioObjectKey?: string): Promise<Buffer> {
     if (fileBase64?.trim()) {
       const cleaned = fileBase64.includes(',') ? (fileBase64.split(',')[1] ?? '') : fileBase64;
-      return Buffer.from(cleaned.trim(), 'base64');
+      const buf = Buffer.from(cleaned.trim(), 'base64');
+      if (buf.byteLength > MAX_FILE_BYTES) {
+        throw new BadRequestException(
+          `File exceeds maximum allowed size (${MAX_FILE_BYTES} bytes)`,
+        );
+      }
+      return buf;
     }
 
     if (minioObjectKey?.trim()) {
+      const normalizedKey = minioObjectKey.trim();
+      if (normalizedKey.startsWith('/') || normalizedKey.includes('..')) {
+        throw new BadRequestException('Invalid MinIO objectKey');
+      }
       if (!this.minio) {
         throw new BadRequestException('MinIO is disabled; provide fileBase64 instead');
       }
       const bucket = this.appConfig.current.minio.bucket;
-      const stream = await this.minio.getObject(bucket, minioObjectKey.trim());
+      const stream = await this.minio.getObject(bucket, normalizedKey);
       const chunks: Buffer[] = [];
+      let totalBytes = 0;
       for await (const chunk of stream) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.byteLength;
+        if (totalBytes > MAX_FILE_BYTES) {
+          if (typeof (stream as { destroy?: () => void }).destroy === 'function') {
+            (stream as { destroy: () => void }).destroy();
+          }
+          throw new BadRequestException(
+            `MinIO object exceeds maximum allowed size (${MAX_FILE_BYTES} bytes)`,
+          );
+        }
+        chunks.push(buf);
       }
       return Buffer.concat(chunks);
     }

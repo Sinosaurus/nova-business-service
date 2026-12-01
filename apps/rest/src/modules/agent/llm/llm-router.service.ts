@@ -93,7 +93,12 @@ export class LlmRouterService {
   }
 
   isConfigured(role: LlmTaskRole, preferredProvider?: LlmProviderName): boolean {
-    return this.resolveConfig(role, preferredProvider).apiKey.trim().length > 0;
+    const cfg = this.resolveConfig(role, preferredProvider);
+    // 私有部署 vLLM 不强制要求真实 API Key，只要配置了 baseUrl 即可访问
+    if (cfg.provider === 'vllm') {
+      return cfg.baseUrl.trim().length > 0;
+    }
+    return cfg.apiKey.trim().length > 0;
   }
 
   getChatModel(
@@ -101,7 +106,9 @@ export class LlmRouterService {
     options: { provider?: LlmProviderName; temperature?: number } = {},
   ): ChatOpenAI {
     const cfg = this.resolveConfig(role, options.provider);
-    if (!cfg.apiKey.trim()) {
+    const effectiveApiKey =
+      cfg.provider === 'vllm' ? cfg.apiKey.trim() || 'EMPTY' : cfg.apiKey.trim();
+    if (!effectiveApiKey) {
       throw new Error(
         `LLM provider "${cfg.provider}" API key is not configured for role "${role}". ` +
           `Configure llm.${cfg.provider}.apiKey in Apollo configuration (or GEMINI_API_KEY in local dev).`,
@@ -110,7 +117,7 @@ export class LlmRouterService {
 
     return new ChatOpenAI({
       model: cfg.modelName,
-      apiKey: cfg.apiKey,
+      apiKey: effectiveApiKey,
       temperature: options.temperature ?? 0,
       timeout: cfg.timeoutMs,
       configuration: {

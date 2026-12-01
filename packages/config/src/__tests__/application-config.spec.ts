@@ -10,7 +10,7 @@ describe('parseApplicationConfig', () => {
     const config = parseApplicationConfig({});
 
     expect(config.app).toEqual({
-      name: 'microservices-api',
+      name: 'nova-business-service',
       port: 3000,
       globalPrefix: 'api',
       trustProxy: false,
@@ -23,9 +23,9 @@ describe('parseApplicationConfig', () => {
       nodes: [{ host: 'localhost', port: 6379 }],
     });
     expect(config.http).toEqual({ corsOrigins: '', corsCredentials: true });
-    expect(config.restClient).toEqual({
-      baseUrl: 'http://localhost:3000/api',
-      timeoutMs: 3000,
+    expect(config.llm.gemini).toMatchObject({
+      chatModel: 'gemini-2.5-flash',
+      visionModel: 'gemini-2.5-flash',
     });
     expect(config.auth.gatewayHeaders).toEqual({
       userId: 'x-user-id',
@@ -39,19 +39,14 @@ describe('parseApplicationConfig', () => {
     expect(config.message.enabled).toBe(false);
   });
 
-  it('parses Web BFF HTTP and REST client configuration', () => {
+  it('parses HTTP CORS configuration', () => {
     const config = parseApplicationConfig({
       http: { corsOrigins: 'https://portal.example.com', corsCredentials: 'false' },
-      restClient: { baseUrl: 'http://microservices-rest/api', timeoutMs: '1500' },
     });
 
     expect(config.http).toEqual({
       corsOrigins: 'https://portal.example.com',
       corsCredentials: false,
-    });
-    expect(config.restClient).toEqual({
-      baseUrl: 'http://microservices-rest/api',
-      timeoutMs: 1500,
     });
   });
 
@@ -290,7 +285,11 @@ describe('parseApplicationConfig', () => {
       {
         database: { url: 'postgresql://orders:strong-password@postgres.internal:5432/orders' },
         redis: { nodes: [{ host: 'redis.internal', port: 6379 }] },
-        minio: { accessKey: 'orders-service', secretKey: 'strong-secret' },
+        minio: {
+          endpoint: 'minio.internal',
+          accessKey: 'orders-service',
+          secretKey: 'strong-secret',
+        },
       },
       { environment: 'production' },
     );
@@ -298,10 +297,42 @@ describe('parseApplicationConfig', () => {
     expect(validateApplicationConfigForEnvironment(config, 'production')).toBe(config);
   });
 
+  it('rejects local database, MinIO, and RocketMQ endpoints in production', () => {
+    const productionBase = {
+      database: { url: 'postgresql://service:strong@postgres.internal:5432/app' },
+      redis: { nodes: [{ host: 'redis.internal', port: 6379 }] },
+      minio: { endpoint: 'minio.internal', accessKey: 'service-key', secretKey: 'strong-secret' },
+    };
+
+    expect(() =>
+      parseApplicationConfig(
+        { ...productionBase, database: { url: 'postgresql://service:strong@localhost:5432/app' } },
+        { environment: 'production' },
+      ),
+    ).toThrow('database must not use a local development endpoint in production');
+
+    expect(() =>
+      parseApplicationConfig(
+        {
+          ...productionBase,
+          minio: { endpoint: '127.0.0.1', accessKey: 'service-key', secretKey: 'strong-secret' },
+        },
+        { environment: 'production' },
+      ),
+    ).toThrow('MinIO must not use a local development endpoint in production');
+
+    expect(() =>
+      parseApplicationConfig(
+        { ...productionBase, mq: { enabled: true, endpoints: '127.0.0.1:8081' } },
+        { environment: 'production' },
+      ),
+    ).toThrow('RocketMQ must not use a local development endpoint in production');
+  });
+
   it('rejects local Redis endpoints in production but accepts real cluster nodes', () => {
     const productionBase = {
       database: { url: 'postgresql://service:strong@postgres.internal:5432/app' },
-      minio: { accessKey: 'service-key', secretKey: 'strong-secret' },
+      minio: { endpoint: 'minio.internal', accessKey: 'service-key', secretKey: 'strong-secret' },
     };
 
     expect(() =>

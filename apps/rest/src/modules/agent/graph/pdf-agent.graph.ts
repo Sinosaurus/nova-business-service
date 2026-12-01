@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
+import { AppConfigService } from '@nova-cbb/config';
 import { AppLogger, type LoggerApi } from '@nova-cbb/logger';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -90,10 +91,6 @@ const DocumentAgentState = Annotation.Root({
     reducer: (_prev, next) => next,
     default: () => [],
   }),
-  businessSynced: Annotation<boolean>({
-    reducer: (_prev, next) => next,
-    default: () => false,
-  }),
 });
 
 export interface RunDocumentAgentGraphInput {
@@ -162,6 +159,7 @@ export class PdfAgentGraph {
     private readonly locatorGrounder: LocatorGrounder,
     private readonly parseRunRepo: ParseRunRepository,
     private readonly business: BusinessService,
+    private readonly appConfig: AppConfigService,
     logger: AppLogger,
   ) {
     this.logger = logger.forContext(PdfAgentGraph.name);
@@ -201,7 +199,7 @@ export class PdfAgentGraph {
         parserType: resolvedParser,
         fieldSpecs: input.fields,
         provider: resolvedModel.provider,
-        enableVision: input.enableVision ?? true,
+        enableVision: input.enableVision ?? this.appConfig.current.ocr.figureInterpretation,
         syncToBusiness: input.syncToBusiness ?? false,
         recipientId: input.recipientId,
       });
@@ -219,6 +217,18 @@ export class PdfAgentGraph {
         durationMs,
       });
 
+      // 确保按次解析结果完全持久化成功后再触发业务同步通知
+      let businessSynced = false;
+      if (input.syncToBusiness) {
+        const receipt = await this.business.syncExtractionResult({
+          documentId: input.documentId,
+          summary: finalState.rawExtraction?.summary,
+          fieldCount: finalState.groundedFields.length,
+          recipientId: input.recipientId,
+        });
+        businessSynced = receipt.synced;
+      }
+
       return {
         parseRunId,
         comparisonGroupId: input.comparisonGroupId,
@@ -230,7 +240,7 @@ export class PdfAgentGraph {
         durationMs,
         fields: finalState.groundedFields,
         summary: finalState.rawExtraction?.summary,
-        businessSynced: finalState.businessSynced,
+        businessSynced,
         parsedDocument: finalState.parsedDocument,
       };
     } catch (error) {
@@ -265,7 +275,10 @@ export class PdfAgentGraph {
       })
       .addNode('enrichVision', async (state) => {
         if (!state.enableVision || !state.parsedDocument) return {};
-        const enriched = await this.visionEnricher.enrichImageBlocks(state.parsedDocument);
+        const enriched = await this.visionEnricher.enrichImageBlocks(
+          state.parsedDocument,
+          state.provider,
+        );
         return { parsedDocument: enriched };
       })
       .addNode('extractFields', async (state) => {
@@ -362,22 +375,11 @@ export class PdfAgentGraph {
 
         return { groundedFields };
       })
-      .addNode('syncBusiness', async (state) => {
-        if (!state.syncToBusiness) return { businessSynced: false };
-        const receipt = await this.business.syncExtractionResult({
-          documentId: state.documentId,
-          summary: state.rawExtraction?.summary,
-          fieldCount: state.groundedFields.length,
-          recipientId: state.recipientId,
-        });
-        return { businessSynced: receipt.synced };
-      })
       .addEdge(START, 'parseDocument')
       .addEdge('parseDocument', 'enrichVision')
       .addEdge('enrichVision', 'extractFields')
       .addEdge('extractFields', 'groundCitations')
-      .addEdge('groundCitations', 'syncBusiness')
-      .addEdge('syncBusiness', END)
+      .addEdge('groundCitations', END)
       .compile();
   }
 }

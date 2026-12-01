@@ -76,4 +76,28 @@ describe('AuditInterceptor', () => {
       expect.objectContaining({ requestId: 'request-2' }),
     );
   });
+
+  it('skips health check, probe, and metrics endpoints from audit recording', async () => {
+    const audit = {
+      record: jest.fn().mockResolvedValue(undefined),
+    } as unknown as AuditServiceClient;
+    const interceptor = new AuditInterceptor(audit);
+
+    for (const url of ['/api/health/live', '/healthz', '/ping', '/metrics']) {
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({
+            method: 'GET',
+            url,
+            headers: {},
+            route: { path: url },
+          }),
+        }),
+      } as unknown as ExecutionContext;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential assertions per health URL.
+      await lastValueFrom(interceptor.intercept(context, { handle: () => of({ status: 'ok' }) }));
+    }
+
+    expect(audit.record).not.toHaveBeenCalled();
+  });
 });

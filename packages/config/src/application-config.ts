@@ -7,7 +7,7 @@ import {
 } from './config-object';
 
 /** schema 或归一化出现不兼容变化时递增，使旧缓存自动失效。 */
-export const APPLICATION_CONFIG_SCHEMA_VERSION = 10;
+export const APPLICATION_CONFIG_SCHEMA_VERSION = 13;
 
 const section = <T extends z.ZodRawShape>(shape: T) =>
   z.preprocess((value) => (value === undefined ? {} : value), z.strictObject(shape));
@@ -114,7 +114,7 @@ export function normalizeApplicationConfigInput(properties: ConfigObject): Confi
 
 const schema = z.strictObject({
   app: section({
-    name: z.string().default('microservices-api'),
+    name: z.string().default('nova-business-service'),
     port: number(3000).pipe(z.number().int().min(1).max(65535)),
     globalPrefix: z.string().default('api'),
     trustProxy: stringBoolean(false),
@@ -163,6 +163,14 @@ const schema = z.strictObject({
     url: z.string().default('postgresql://app:app@localhost:5432/app'),
     ssl: stringBoolean(false),
     poolMax: number(20).pipe(z.number().int().positive()),
+    /** 单条 SQL 最长执行时间（ms），防止慢 SQL 拖垮连接池 */
+    statementTimeoutMs: number(15_000).pipe(z.number().int().min(1_000).max(300_000)),
+    /** 事务中空闲超时（ms），防止未提交事务长期挂起阻塞 VACUUM */
+    idleInTransactionTimeoutMs: number(30_000).pipe(z.number().int().min(1_000).max(300_000)),
+    /** 等锁超时（ms），防止 DDL/行锁排队引发连接池雪崩 */
+    lockTimeoutMs: number(5_000).pipe(z.number().int().min(500).max(60_000)),
+    /** 慢查询告警阈值（ms） */
+    slowQueryMs: number(500).pipe(z.number().int().min(50).max(60_000)),
   }),
   redis: z.preprocess(
     normalizeRedisSection,
@@ -186,9 +194,19 @@ const schema = z.strictObject({
     secretKey: z.string().default('minioadmin'),
     bucket: z.string().default('attachments'),
   }),
-  restClient: section({
-    baseUrl: z.string().url().default('http://localhost:3000/api'),
-    timeoutMs: number(3000).pipe(z.number().int().min(100).max(60_000)),
+  mq: section({
+    enabled: stringBoolean(false),
+    /** RocketMQ 5.x gRPC Proxy 地址，与 Java 5.x 客户端共用（如 127.0.0.1:8081） */
+    endpoints: z.string().trim().min(1).default('127.0.0.1:8081'),
+    namespace: z.string().default(''),
+    accessKey: z.string().default(''),
+    secretKey: z.string().default(''),
+    consumerGroup: z.string().default('nova-business-consumer'),
+    defaultTopic: z.string().default('nova-business-events'),
+    requestTimeoutMs: number(5_000).pipe(z.number().int().min(500).max(60_000)),
+    awaitDurationMs: number(20_000).pipe(z.number().int().min(1_000).max(60_000)),
+    maxMessageNum: number(16).pipe(z.number().int().min(1).max(64)),
+    invisibleDurationMs: number(30_000).pipe(z.number().int().min(5_000).max(600_000)),
   }),
   llm: section({
     defaultProvider: z.enum(['deepseek', 'glm', 'gemini', 'vllm']).default('deepseek'),
@@ -209,8 +227,8 @@ const schema = z.strictObject({
     gemini: section({
       apiKey: z.string().default(''),
       baseUrl: z.string().url().default('https://generativelanguage.googleapis.com/v1beta/openai/'),
-      chatModel: z.string().default('gemini-3.8-flash'),
-      visionModel: z.string().default('gemini-3.8-flash'),
+      chatModel: z.string().default('gemini-2.5-flash'),
+      visionModel: z.string().default('gemini-2.5-flash'),
       timeoutMs: number(120_000).pipe(z.number().int().min(1_000).max(300_000)),
     }),
     vllm: section({
@@ -259,7 +277,6 @@ const schema = z.strictObject({
     enabled: stringBoolean(true),
     serverName: z.string().default('nova-business-mcp-server'),
     serverVersion: z.string().default('0.1.0'),
-    path: z.string().startsWith('/').default('/mcp'),
   }),
 });
 
@@ -294,6 +311,30 @@ function hasObviousDatabaseCredentials(connectionUrl: string): boolean {
   }
 }
 
+function hasLocalDatabaseEndpoint(connectionUrl: string): boolean {
+  try {
+    return localInfrastructureHosts.has(
+      normalizeInfrastructureHost(new URL(connectionUrl).hostname),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasLocalMqEndpoint(endpoints: string): boolean {
+  return endpoints
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .some((entry) => {
+      // Handle both host:port and [ipv6]:port
+      const host = entry.startsWith('[')
+        ? entry.slice(1, entry.indexOf(']') > 0 ? entry.indexOf(']') : undefined)
+        : entry.slice(0, entry.lastIndexOf(':') > 0 ? entry.lastIndexOf(':') : undefined);
+      return localInfrastructureHosts.has(normalizeInfrastructureHost(host));
+    });
+}
+
 function hasLocalRedisEndpoint(redis: ApplicationConfig['redis']): boolean {
   if (redis.mode === 'cluster') {
     return redis.nodes.some((node) =>
@@ -318,15 +359,25 @@ export function validateApplicationConfigForEnvironment(
   if (config.database.enabled && hasObviousDatabaseCredentials(config.database.url)) {
     violations.push('database credentials must not use a known development default in production');
   }
+  if (config.database.enabled && hasLocalDatabaseEndpoint(config.database.url)) {
+    violations.push('database must not use a local development endpoint in production');
+  }
   if (config.redis.enabled && hasLocalRedisEndpoint(config.redis)) {
     violations.push('Redis must not use a local development endpoint in production');
   }
-  if (
-    config.minio.enabled &&
-    (obviousMinioCredentials.has(config.minio.accessKey.trim().toLowerCase()) ||
-      obviousMinioCredentials.has(config.minio.secretKey.trim().toLowerCase()))
-  ) {
-    violations.push('MinIO credentials must not use a known development default in production');
+  if (config.minio.enabled) {
+    if (
+      obviousMinioCredentials.has(config.minio.accessKey.trim().toLowerCase()) ||
+      obviousMinioCredentials.has(config.minio.secretKey.trim().toLowerCase())
+    ) {
+      violations.push('MinIO credentials must not use a known development default in production');
+    }
+    if (localInfrastructureHosts.has(normalizeInfrastructureHost(config.minio.endpoint))) {
+      violations.push('MinIO must not use a local development endpoint in production');
+    }
+  }
+  if (config.mq.enabled && hasLocalMqEndpoint(config.mq.endpoints)) {
+    violations.push('RocketMQ must not use a local development endpoint in production');
   }
 
   if (violations.length > 0) {

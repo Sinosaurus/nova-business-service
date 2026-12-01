@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { isLocalStandaloneMode } from '@nova-cbb/config';
 import { configureHttpApplication } from '@nova-cbb/platform-http';
-import { AppModule } from './app.module';
 
 function loadLocalStandaloneEnv(): void {
-  if (process.env.LOCAL_STANDALONE !== 'true' || process.env.NODE_ENV === 'production') return;
+  if (!isLocalStandaloneMode()) return;
 
   const candidates = [
     resolve(process.cwd(), '.env.local'),
@@ -22,6 +22,8 @@ function loadLocalStandaloneEnv(): void {
 
 async function bootstrap(): Promise<void> {
   loadLocalStandaloneEnv();
+  // 动态导入 AppModule，确保本地 .env.local 在模块装饰器求值前已加载生效。
+  const { AppModule } = await import('./app.module');
   // 缓冲启动日志，待 Pino 接管后再按统一格式输出。
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   const result = await configureHttpApplication(app, {

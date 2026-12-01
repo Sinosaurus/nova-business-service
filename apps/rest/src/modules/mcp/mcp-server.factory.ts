@@ -85,7 +85,7 @@ export class McpServerFactory {
           parserType: ParserTypeEnum.optional().describe('可选指定解析/OCR 引擎'),
           fields: z.array(FieldSpecSchema).min(1).describe('需要提取的关键字段列表'),
           provider: z
-            .enum(['deepseek', 'glm', 'gemini'])
+            .enum(['deepseek', 'glm', 'gemini', 'vllm'])
             .optional()
             .describe('指定主推理模型提供商'),
           enableVision: z.boolean().optional().describe('是否启用 GLM 多模态识别图片块'),

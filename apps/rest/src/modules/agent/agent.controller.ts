@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AgentService } from './agent.service';
@@ -68,19 +78,20 @@ export class AgentController {
   @ApiQuery({ name: 'format', required: false, enum: ['json', 'csv'] })
   async exportParseRun(
     @Param('parseRunId', ParseUUIDPipe) parseRunId: string,
-    @Query('format') format: 'json' | 'csv' = 'json',
-    @Res() res: Response,
-  ): Promise<void> {
+    @Query('format') format = 'json',
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StoredParseRunDetail | string> {
+    if (format !== 'json' && format !== 'csv') {
+      throw new BadRequestException('format must be json or csv');
+    }
+
     if (format === 'csv') {
       const csv = await this.agentService.exportParseRunAsCsv(parseRunId);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="parse-run-${parseRunId}.csv"`);
-      res.send(csv);
-      return;
+      return csv;
     }
 
-    const detail = await this.agentService.getParseRun(parseRunId);
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.json(detail);
+    return this.agentService.getParseRun(parseRunId);
   }
 }

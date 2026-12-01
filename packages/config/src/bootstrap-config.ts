@@ -72,3 +72,8 @@ export function loadBootstrapConfig(input: Record<string, unknown>): BootstrapCo
   }
   return result.data;
 }
+
+/** 仅用于本地非生产无基础设施联调模式，生产环境强制返回 false。 */
+export function isLocalStandaloneMode(): boolean {
+  return process.env.LOCAL_STANDALONE === 'true' && process.env.NODE_ENV !== 'production';
+}

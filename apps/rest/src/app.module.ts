@@ -1,16 +1,16 @@
 import { Module } from '@nestjs/common';
-import { ApplicationConfigModule } from '@nova-cbb/config';
+import { ApplicationConfigModule, isLocalStandaloneMode } from '@nova-cbb/config';
 import { StructuredLoggerModule } from '@nova-cbb/logger';
 import { HttpPlatformModule } from '@nova-cbb/platform-http';
 import { DatabaseModule } from './infra/database/database.module';
 import { MinioModule } from './infra/minio/minio.module';
+import { MqModule } from './infra/mq/mq.module';
 import { RedisModule } from './infra/redis/redis.module';
 import { AgentModule } from './modules/agent/agent.module';
 import { BusinessModule } from './modules/business/business.module';
 import { McpModule } from './modules/mcp/mcp.module';
 
-const isLocalStandalone =
-  process.env.LOCAL_STANDALONE === 'true' && process.env.NODE_ENV !== 'production';
+const isLocalStandalone = isLocalStandaloneMode();
 
 @Module({
   imports: [
@@ -18,7 +18,7 @@ const isLocalStandalone =
     ApplicationConfigModule,
     StructuredLoggerModule.forRoot(),
     HttpPlatformModule,
-    ...(isLocalStandalone ? [] : [DatabaseModule, RedisModule, MinioModule]),
+    ...(isLocalStandalone ? [] : [DatabaseModule, RedisModule, MinioModule, MqModule]),
     BusinessModule,
     AgentModule,
     McpModule,

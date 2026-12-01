@@ -45,9 +45,11 @@ interface MemoryStoredRun {
   fields: ExtractedFieldResult[];
 }
 
+const MAX_MEMORY_RUNS = 200;
+
 /**
  * 解析任务持久化仓储：将解析块索引、提取结果与每次 parseRunId 严格绑定。
- * 生产/联调环境写入 PostgreSQL；本地 LOCAL_STANDALONE=true 无数据库模式下自动降级为进程内存存储。
+ * 生产/联调环境写入 PostgreSQL；本地 LOCAL_STANDALONE=true 无数据库模式下自动降级为有界进程内存存储。
  */
 @Injectable()
 export class ParseRunRepository {
@@ -67,6 +69,10 @@ export class ParseRunRepository {
 
   async createRun(input: CreateParseRunInput): Promise<string> {
     if (!this.runRepo) {
+      if (this.memoryRuns.size >= MAX_MEMORY_RUNS) {
+        const oldestKey = this.memoryRuns.keys().next().value;
+        if (oldestKey) this.memoryRuns.delete(oldestKey);
+      }
       const id = randomUUID();
       const now = new Date();
       const run: DocumentParseRunEntity = {
@@ -132,47 +138,56 @@ export class ParseRunRepository {
       return;
     }
 
-    await this.runRepo.update(input.parseRunId, {
-      status: 'completed',
-      parserVersion: input.parsedDocument.parserVersion ?? null,
-      unitCount: input.parsedDocument.unitCount,
-      unitsMeta: input.parsedDocument.units,
-      summary: input.summary ?? null,
-      durationMs: input.durationMs,
-      completedAt: new Date(),
+    await this.runRepo.manager.connection.transaction(async (manager) => {
+      if (input.parsedDocument.blocks.length > 0) {
+        const txBlockRepo = manager.getRepository(DocumentParseBlockEntity);
+        const blockEntities = input.parsedDocument.blocks.map((block, index) =>
+          txBlockRepo.create({
+            parseRunId: input.parseRunId,
+            sequence: index,
+            blockId: block.blockId,
+            unitIndex: block.unitIndex,
+            blockType: block.type,
+            rawText: block.text,
+            visionText: block.visionText ?? null,
+            locator: block.locator,
+            charRects: block.charRects ?? null,
+            imageObjectKey: null,
+            metadata: block.metadata ?? null,
+          }),
+        );
+        await txBlockRepo.save(blockEntities, { chunk: 200 });
+      }
+
+      if (input.fields.length > 0) {
+        const txResultRepo = manager.getRepository(DocumentExtractionResultEntity);
+        const resultEntities = input.fields.map((field) =>
+          txResultRepo.create({
+            parseRunId: input.parseRunId,
+            fieldKey: field.key,
+            fieldLabel: field.label ?? null,
+            extractedValue: field.value,
+            rawValue: field.rawValue ?? null,
+            category: field.category ?? null,
+            contextNote: field.contextNote ?? null,
+            exactQuote: field.exactQuote,
+            citations: field.citations,
+          }),
+        );
+        await txResultRepo.save(resultEntities, { chunk: 200 });
+      }
+
+      // 子表全部写入成功后再更新主记录为 completed，避免出现无块/无结果的半完成状态
+      await manager.getRepository(DocumentParseRunEntity).update(input.parseRunId, {
+        status: 'completed',
+        parserVersion: input.parsedDocument.parserVersion ?? null,
+        unitCount: input.parsedDocument.unitCount,
+        unitsMeta: input.parsedDocument.units,
+        summary: input.summary ?? null,
+        durationMs: input.durationMs,
+        completedAt: new Date(),
+      });
     });
-
-    if (input.parsedDocument.blocks.length > 0) {
-      const blockEntities = input.parsedDocument.blocks.map((block, index) =>
-        this.blockRepo!.create({
-          parseRunId: input.parseRunId,
-          sequence: index,
-          blockId: block.blockId,
-          unitIndex: block.unitIndex,
-          blockType: block.type,
-          rawText: block.text,
-          visionText: block.visionText ?? null,
-          locator: block.locator,
-          imageObjectKey: null,
-          metadata: block.metadata ?? null,
-        }),
-      );
-      await this.blockRepo.save(blockEntities, { chunk: 200 });
-    }
-
-    if (input.fields.length > 0) {
-      const resultEntities = input.fields.map((field) =>
-        this.resultRepo!.create({
-          parseRunId: input.parseRunId,
-          fieldKey: field.key,
-          fieldLabel: field.label ?? null,
-          extractedValue: field.value,
-          exactQuote: field.exactQuote,
-          citations: field.citations,
-        }),
-      );
-      await this.resultRepo.save(resultEntities);
-    }
   }
 
   async failRun(parseRunId: string, errorMessage: string, durationMs: number): Promise<void> {
@@ -222,6 +237,9 @@ export class ParseRunRepository {
         key: row.fieldKey,
         label: row.fieldLabel ?? undefined,
         value: row.extractedValue,
+        rawValue: row.rawValue ?? undefined,
+        category: row.category ?? undefined,
+        contextNote: row.contextNote ?? undefined,
         exactQuote: row.exactQuote,
         citations: row.citations,
       })),
@@ -260,6 +278,7 @@ export class ParseRunRepository {
         text: b.rawText,
         visionText: b.visionText ?? undefined,
         locator: b.locator,
+        charRects: b.charRects ?? undefined,
         metadata: b.metadata ?? undefined,
       })),
     };

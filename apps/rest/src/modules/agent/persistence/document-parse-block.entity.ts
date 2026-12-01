@@ -1,5 +1,9 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
-import type { DocumentBlockType, SourceLocator } from '../types/document-grounding.types';
+import type {
+  DocumentBlockType,
+  NormalizedBBox,
+  SourceLocator,
+} from '../types/document-grounding.types';
 import { DocumentParseRunEntity } from './document-parse-run.entity';
 
 /**
@@ -40,6 +44,9 @@ export class DocumentParseBlockEntity {
 
   @Column({ name: 'locator', type: 'jsonb' })
   locator!: SourceLocator;
+
+  @Column({ name: 'char_rects', type: 'jsonb', nullable: true })
+  charRects!: NormalizedBBox[] | null;
 
   @Column({ name: 'image_object_key', type: 'varchar', length: 512, nullable: true })
   imageObjectKey!: string | null;

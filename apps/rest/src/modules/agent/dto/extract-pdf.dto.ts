@@ -1,12 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
   IsOptional,
   IsString,
+  IsUUID,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -92,6 +94,7 @@ export class ExtractDocumentDto {
   @ApiProperty({ type: [ExtractionFieldSpecDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => ExtractionFieldSpecDto)
   fields!: ExtractionFieldSpecDto[];
@@ -151,12 +154,14 @@ export class CompareParsersDto {
   })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(10)
   @IsIn(PARSER_TYPES, { each: true })
   parsers!: DocumentParserType[];
 
   @ApiProperty({ type: [ExtractionFieldSpecDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => ExtractionFieldSpecDto)
   fields!: ExtractionFieldSpecDto[];
@@ -177,7 +182,7 @@ export class LocateDocumentDto {
     description: '传入历史解析的 parseRunId，直接基于持久化索引反推位置，无需重新上传和解析',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID()
   parseRunId?: string;
 
   @ApiPropertyOptional({ example: 'doc-2026-001' })
@@ -208,6 +213,7 @@ export class LocateDocumentDto {
   @ApiProperty({ type: [String], example: ['人民币 1,200,000 元'] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(100)
   @IsString({ each: true })
   queries!: string[];
 }
@@ -220,7 +226,7 @@ export class ExtractIocDto {
 
   @ApiPropertyOptional({ description: '复用历史 parseRunId 重跑规则，无需重复 OCR' })
   @IsOptional()
-  @IsString()
+  @IsUUID()
   parseRunId?: string;
 
   @ApiPropertyOptional({ enum: DOCUMENT_FORMATS, default: 'pdf' })
@@ -261,6 +267,7 @@ export class ExtractIocDto {
   @ApiPropertyOptional({ type: [String], description: '自定义良性白名单域名' })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(500)
   @IsString({ each: true })
   allowlistDomains?: string[];
 

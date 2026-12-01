@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { isLocalStandaloneMode } from '@nova-cbb/config';
 import { MinioModule } from '../../infra/minio/minio.module';
 import { BusinessModule } from '../business/business.module';
 import { AgentController } from './agent.controller';
@@ -19,8 +20,7 @@ import { DocumentParseBlockEntity } from './persistence/document-parse-block.ent
 import { DocumentParseRunEntity } from './persistence/document-parse-run.entity';
 import { ParseRunRepository } from './persistence/parse-run.repository';
 
-const isLocalStandalone =
-  process.env.LOCAL_STANDALONE === 'true' && process.env.NODE_ENV !== 'production';
+const isLocalStandalone = isLocalStandaloneMode();
 
 /**
  * 独立智能体模块：封装规则优先 IOC 抽取流水线（E1-E5/E7/E9）、LangGraph 通用抽取编排、

@@ -42,6 +42,79 @@ const SENSITIVE_FIELD_PATHS = Array.from({ length: 6 }, (_, depth) =>
 
 const REDACT_PATHS = [...HEADER_REDACT_PATHS, ...SENSITIVE_FIELD_PATHS] as const;
 
+const HEALTH_CHECK_URL_PATTERN =
+  /(?:^|\/)(?:health(?:\/.*)?|healthz|live|livez|ready|readyz|ping|status|metrics)(?:\/)?(?:\?|$)/i;
+
+const MAX_CAUSE_DEPTH = 4;
+
+export interface SerializedError {
+  type: string;
+  message: string;
+  stack: string;
+  code?: string | number;
+  status?: number;
+  statusCode?: number;
+  cause?: SerializedError;
+}
+
+/**
+ * 判断请求 URL 是否为健康检查 / 探针 / 指标类接口，避免高频探测刷屏日志。
+ */
+export function isHealthCheckUrl(url?: string): boolean {
+  if (!url) return false;
+  return HEALTH_CHECK_URL_PATTERN.test(url);
+}
+
+/**
+ * 统一错误序列化器：确保任意异常（Error、嵌套 cause、非 Error 抛出值）都输出完整堆栈与关键诊断字段。
+ */
+export function serializeErrorWithStack(error: unknown, depth = 0): SerializedError {
+  if (error instanceof Error) {
+    const record = error as unknown as Record<string, unknown>;
+    const stack =
+      typeof error.stack === 'string' && error.stack.trim().length > 0
+        ? error.stack
+        : `${error.name}: ${error.message}\n${new Error('fallback stack').stack ?? ''}`;
+
+    const serialized: SerializedError = {
+      type: error.name || 'Error',
+      message: error.message,
+      stack,
+    };
+
+    if (typeof record.code === 'string' || typeof record.code === 'number') {
+      serialized.code = record.code;
+    }
+    if (typeof record.status === 'number') {
+      serialized.status = record.status;
+    }
+    if (typeof record.statusCode === 'number') {
+      serialized.statusCode = record.statusCode;
+    }
+    if (record.cause !== undefined && depth < MAX_CAUSE_DEPTH) {
+      serialized.cause = serializeErrorWithStack(record.cause, depth + 1);
+    }
+    return serialized;
+  }
+
+  const message =
+    typeof error === 'string'
+      ? error
+      : (() => {
+          try {
+            return JSON.stringify(error);
+          } catch {
+            return String(error);
+          }
+        })();
+
+  return {
+    type: error === null ? 'Null' : typeof error,
+    message,
+    stack: new Error(message).stack ?? '',
+  };
+}
+
 export function createLoggerConfig(
   config: ApplicationConfig,
   environment: BootstrapConfig['NODE_ENV'],
@@ -67,7 +140,8 @@ export function createLoggerConfig(
       serializers: {
         req: stdSerializers.req,
         res: stdSerializers.res,
-        err: stdSerializers.err,
+        err: (error: unknown) => serializeErrorWithStack(error),
+        error: (error: unknown) => serializeErrorWithStack(error),
       },
       genReqId: (request, response) => {
         const incoming = request.headers['x-request-id'];
@@ -77,7 +151,7 @@ export function createLoggerConfig(
         return id;
       },
       autoLogging: {
-        ignore: (request) => /\/(?:live|ready)(?:\?|$)/.test(request.url ?? ''),
+        ignore: (request) => isHealthCheckUrl(request.url),
       },
       customLogLevel: (_request, response, error) => {
         if (error || response.statusCode >= 500) return 'error';

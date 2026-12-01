@@ -49,9 +49,9 @@ export const APPLICATION_CONFIG_ACTIVATION = Object.freeze({
     mode: 'restart-required',
     reason: 'the MinIO client and readiness bucket are created once',
   },
-  restClient: {
-    mode: 'dynamic',
-    reason: 'the Web REST client reads endpoint and timeout per call',
+  mq: {
+    mode: 'restart-required',
+    reason: 'RocketMQ Producer and SimpleConsumer gRPC clients are initialized once at startup',
   },
   llm: {
     mode: 'dynamic',

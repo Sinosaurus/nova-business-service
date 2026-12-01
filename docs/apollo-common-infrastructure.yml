@@ -24,3 +24,11 @@ common_minio:
   port: 9000
   useSsl: true
   bucket: attachments
+
+common_mq:
+  enabled: true
+  endpoints: rocketmq-proxy.internal:8081
+  namespace: ''
+  consumerGroup: nova-business-consumer
+  defaultTopic: nova-business-events
+  # accessKey/secretKey are optional; publish real ACL values via Apollo secret management.

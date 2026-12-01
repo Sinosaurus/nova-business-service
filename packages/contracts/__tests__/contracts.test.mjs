@@ -4,91 +4,44 @@ import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const {
-  CreateTodoRequestSchema,
-  CancelOrderRequestSchema,
-  ConfirmOrderRequestSchema,
-  IdempotencyKeySchema,
-  OrderViewSchema,
-  PlaceOrderRequestSchema,
-  PlaceOrderResultSchema,
-  TodoViewListSchema,
-  TodoViewSchema,
-  UpdateTodoRequestSchema,
+  DocumentFormatSchema,
+  ParserTypeSchema,
+  LlmProviderSchema,
+  IocTypeSchema,
+  MqMessageEnvelopeSchema,
 } = require('../dist/index.js');
 
-const todo = {
-  id: '7a343429-3395-4cfa-a0d5-21b942a91260',
-  title: 'Enterprise contract',
-  completed: false,
-  createdBy: 'user-1',
-  updatedBy: 'user-1',
-  createdAt: '2026-08-25T00:00:00.000Z',
-  updatedAt: '2026-08-25T00:00:00.000Z',
-};
-
-test('accepts valid Todo API contracts', () => {
-  assert.equal(TodoViewSchema.safeParse(todo).success, true);
-  assert.equal(TodoViewListSchema.safeParse([todo]).success, true);
-  assert.equal(CreateTodoRequestSchema.safeParse({ title: 'Create' }).success, true);
-  assert.equal(UpdateTodoRequestSchema.safeParse({ completed: true }).success, true);
+test('accepts valid document, parser, LLM provider, and IOC contracts', () => {
+  assert.equal(DocumentFormatSchema.safeParse('pdf').success, true);
+  assert.equal(ParserTypeSchema.safeParse('mineru').success, true);
+  assert.equal(LlmProviderSchema.safeParse('vllm').success, true);
+  assert.equal(IocTypeSchema.safeParse('sha256').success, true);
 });
 
-test('rejects drift, unknown fields and empty updates', () => {
-  assert.equal(TodoViewSchema.safeParse({ ...todo, completed: 'false' }).success, false);
-  assert.equal(TodoViewSchema.safeParse({ ...todo, leaked: 'field' }).success, false);
-  assert.equal(CreateTodoRequestSchema.safeParse({ title: '', ignored: true }).success, false);
-  assert.equal(UpdateTodoRequestSchema.safeParse({}).success, false);
+test('rejects unknown enum values in agent contracts', () => {
+  assert.equal(DocumentFormatSchema.safeParse('exe').success, false);
+  assert.equal(ParserTypeSchema.safeParse('unknown-ocr').success, false);
+  assert.equal(LlmProviderSchema.safeParse('openai').success, false);
+  assert.equal(IocTypeSchema.safeParse('email').success, false);
 });
 
-const order = {
-  id: '92fe2a77-65f8-4e73-95f9-0d0548183d87',
-  customerId: 'customer-1',
-  status: 'pending',
-  lines: [{ sku: 'SKU-1', quantity: 2, unitPriceCents: 1250 }],
-  totalAmountCents: 2500,
-  version: 1,
-  cancellationReason: null,
-  createdBy: 'user-1',
-  updatedBy: 'user-1',
-  createdAt: '2026-08-25T00:00:00.000Z',
-  updatedAt: '2026-08-25T00:00:00.000Z',
-};
-
-test('accepts the complex order workflow contracts', () => {
-  assert.equal(IdempotencyKeySchema.safeParse('checkout-request-1').success, true);
+test('accepts valid RocketMQ JSON message envelopes and rejects schema drift', () => {
+  const validEnvelope = {
+    messageId: '92fe2a77-65f8-4e73-95f9-0d0548183d87',
+    eventType: 'document.parse.completed',
+    sourceService: 'nova-business-service',
+    traceId: 'trace-123',
+    timestamp: '2026-12-01T00:00:00.000Z',
+    schemaVersion: '1.0',
+    payload: { parseRunId: 'run-1' },
+  };
+  assert.equal(MqMessageEnvelopeSchema.safeParse(validEnvelope).success, true);
   assert.equal(
-    PlaceOrderRequestSchema.safeParse({
-      customerId: 'customer-1',
-      lines: [{ sku: 'SKU-1', quantity: 2, unitPriceCents: 1250 }],
-    }).success,
-    true,
-  );
-  assert.equal(ConfirmOrderRequestSchema.safeParse({ expectedVersion: 1 }).success, true);
-  assert.equal(
-    CancelOrderRequestSchema.safeParse({ expectedVersion: 1, reason: 'Customer request' }).success,
-    true,
-  );
-  assert.equal(OrderViewSchema.safeParse(order).success, true);
-  assert.equal(PlaceOrderResultSchema.safeParse({ order, replayed: false }).success, true);
-});
-
-test('rejects unsafe order boundaries and contract drift', () => {
-  assert.equal(IdempotencyKeySchema.safeParse('contains spaces').success, false);
-  assert.equal(
-    PlaceOrderRequestSchema.safeParse({ customerId: 'customer-1', lines: [] }).success,
+    MqMessageEnvelopeSchema.safeParse({ ...validEnvelope, unexpectedField: true }).success,
     false,
   );
   assert.equal(
-    PlaceOrderRequestSchema.safeParse({
-      customerId: 'customer-1',
-      lines: [{ sku: 'SKU-1', quantity: 0, unitPriceCents: 100 }],
-    }).success,
-    false,
-  );
-  assert.equal(ConfirmOrderRequestSchema.safeParse({ expectedVersion: 0 }).success, false);
-  assert.equal(OrderViewSchema.safeParse({ ...order, version: '1' }).success, false);
-  assert.equal(
-    OrderViewSchema.safeParse({ ...order, internalFingerprint: 'secret' }).success,
+    MqMessageEnvelopeSchema.safeParse({ ...validEnvelope, timestamp: 'not-iso' }).success,
     false,
   );
 });

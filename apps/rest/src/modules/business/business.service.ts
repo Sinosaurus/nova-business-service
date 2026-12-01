@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { AppLogger, type LoggerApi } from '@nova-cbb/logger';
+import { Injectable, Optional } from '@nestjs/common';
+import { AppLogger, LogContextService, type LoggerApi } from '@nova-cbb/logger';
 import {
   MessageServiceClient,
   type MessageReceipt,
@@ -35,6 +35,7 @@ export class BusinessService {
   constructor(
     private readonly messages: MessageServiceClient,
     logger: AppLogger,
+    @Optional() private readonly logContext?: LogContextService,
   ) {
     this.logger = logger.forContext(BusinessService.name);
   }
@@ -63,13 +64,17 @@ export class BusinessService {
     payload: ExtractionSyncPayload,
     context?: ServiceRequestContext,
   ): Promise<ExtractionSyncReceipt> {
+    const rawRequestId = this.logContext?.current.requestId;
+    const resolvedContext: ServiceRequestContext = context ?? {
+      requestId: typeof rawRequestId === 'string' ? rawRequestId : undefined,
+    };
     this.logger.info('syncing pdf extraction result to business layer', {
       documentId: payload.documentId,
       fieldCount: payload.fieldCount,
-      requestId: context?.requestId,
+      requestId: resolvedContext.requestId,
     });
 
-    if (payload.recipientId && context) {
+    if (payload.recipientId) {
       const receipt = await this.messages.send(
         {
           recipientId: payload.recipientId,
@@ -80,11 +85,11 @@ export class BusinessService {
             summary: payload.summary ?? '',
           },
         },
-        context,
+        resolvedContext,
       );
       return { documentId: payload.documentId, synced: true, messageReceipt: receipt };
     }
 
-    return { documentId: payload.documentId, synced: true };
+    return { documentId: payload.documentId, synced: false };
   }
 }

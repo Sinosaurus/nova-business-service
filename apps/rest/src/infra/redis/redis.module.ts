@@ -1,19 +1,21 @@
 import {
   Inject,
   Injectable,
-  Logger,
   Module,
   OnApplicationShutdown,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
 import { Cluster, Redis } from 'ioredis';
 import { AppConfigService, type ApplicationConfig } from '@nova-cbb/config';
+import { AppLogger, type LoggerApi } from '@nova-cbb/logger';
 import {
   HealthModule,
   ReadinessRegistry,
   type ReadinessCheckResult,
 } from '@nova-cbb/platform-http';
+import { RedisCacheService } from './redis-cache.service';
 
 export const REDIS = Symbol('REDIS');
 
@@ -44,17 +46,19 @@ export function createRedisClient(redisConfig: ApplicationConfig['redis']): Redi
 
 @Injectable()
 export class RedisLifecycle implements OnApplicationShutdown, OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(RedisLifecycle.name);
+  private readonly logger?: LoggerApi;
   private unregister?: () => void;
   readonly name = 'redis';
 
   constructor(
     @Inject(REDIS) private readonly redis: RedisClient | null,
     private readonly readiness: ReadinessRegistry,
+    @Optional() appLogger?: AppLogger,
   ) {
+    this.logger = appLogger?.forContext(RedisLifecycle.name);
     if (redis) {
       redis.on('error', (error: Error) => {
-        this.logger.error(`Redis connection error: ${error.message}`, error.stack);
+        this.logger?.error(error, 'Redis connection error');
       });
     }
   }
@@ -74,8 +78,16 @@ export class RedisLifecycle implements OnApplicationShutdown, OnModuleInit, OnMo
   }
 
   async onApplicationShutdown(): Promise<void> {
-    // quit 会等待已排队命令完成，配合 Nest shutdown hooks 实现有序下线。
-    if (this.redis) await this.redis.quit();
+    if (!this.redis) return;
+    try {
+      // quit 会等待已排队命令完成，配合 Nest shutdown hooks 实现有序下线。
+      await this.redis.quit();
+    } catch (error) {
+      this.logger?.warn('Redis quit failed during shutdown; forcing disconnect', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      this.redis.disconnect();
+    }
   }
 }
 
@@ -89,7 +101,8 @@ export class RedisLifecycle implements OnApplicationShutdown, OnModuleInit, OnMo
         createRedisClient(appConfig.current.redis),
     },
     RedisLifecycle,
+    RedisCacheService,
   ],
-  exports: [REDIS],
+  exports: [REDIS, RedisCacheService],
 })
 export class RedisModule {}

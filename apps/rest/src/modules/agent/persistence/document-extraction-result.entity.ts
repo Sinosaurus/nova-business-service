@@ -36,6 +36,15 @@ export class DocumentExtractionResultEntity {
   @Column({ name: 'extracted_value', type: 'text', nullable: true })
   extractedValue!: string | null;
 
+  @Column({ name: 'raw_value', type: 'text', nullable: true })
+  rawValue!: string | null;
+
+  @Column({ name: 'category', type: 'varchar', length: 64, nullable: true })
+  category!: string | null;
+
+  @Column({ name: 'context_note', type: 'text', nullable: true })
+  contextNote!: string | null;
+
   @Column({ name: 'exact_quote', type: 'text', nullable: true })
   exactQuote!: string | null;
 

@@ -71,8 +71,14 @@ describe('LlmRouterService', () => {
     });
   });
 
-  it('throws clear error when apiKey is missing', () => {
-    const router = new LlmRouterService(createConfigService());
+  it('throws clear error when apiKey is missing and allows vllm with empty apiKey', () => {
+    const router = new LlmRouterService(
+      createConfigService({
+        llm: { vllm: { apiKey: '' } },
+      }),
+    );
     expect(() => router.getChatModel('extraction')).toThrow('llm.deepseek.apiKey');
+    expect(router.isConfigured('extraction', 'vllm')).toBe(true);
+    expect(router.resolveConfig('extraction', 'gemini').modelName).toBe('gemini-2.5-flash');
   });
 });
