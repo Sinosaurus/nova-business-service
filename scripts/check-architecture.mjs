@@ -17,7 +17,7 @@ async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
     entries
-      .filter((entry) => !['dist', 'node_modules'].includes(entry.name))
+      .filter((entry) => !['dist', 'dist-swagger', 'node_modules'].includes(entry.name))
       .map(async (entry) => {
         const target = path.join(directory, entry.name);
         if (entry.isDirectory()) return sourceFiles(target);

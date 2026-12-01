@@ -26,12 +26,17 @@ async function bootstrap(): Promise<void> {
   const { AppModule } = await import('./app.module');
   // 缓冲启动日志，待 Pino 接管后再按统一格式输出。
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const openApiOutputPath =
+    process.env.GENERATE_OPENAPI === 'true'
+      ? process.env.OPENAPI_OUTPUT_PATH?.trim() || 'openapi.rest.json'
+      : undefined;
+
   const result = await configureHttpApplication(app, {
     title: 'Nova Business Service API',
     description: '企业级业务主服务（内置多格式文档智能体与对外 MCP Server 能力）',
     jsonBodyLimit: '25mb',
     // OpenAPI 生成复用真实启动链路，写完文件后 configureHttpApplication 会主动关闭应用。
-    generateOpenApiPath: process.env.GENERATE_OPENAPI === 'true' ? 'openapi.rest.json' : undefined,
+    generateOpenApiPath: openApiOutputPath,
   });
   if (result.listen) {
     await app.listen(result.port, '0.0.0.0');

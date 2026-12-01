@@ -39,6 +39,31 @@ PostgreSQL 与 Redis 默认启用。生产环境的 database 必须由 DBA/IaC �
 - `/health/ready`：Apollo、PostgreSQL、Redis、MinIO 就绪探针。
 - 非生产环境 `/docs`：Swagger UI。
 
+## 双构建模式（SWC + Swagger/TSC）与 YApi 同步
+
+`apps/rest` 保留了两套独立构建链路，兼顾日常研发/CI 编译速度与 `@nestjs/swagger` AST 编译插件所需的 DTO 元数据推导：
+
+1. **SWC 极速构建（默认 → `dist/`）**：`pnpm --filter @nova-cbb/rest build`（或 `build:swc`），通过 [`.swcrc`](./.swcrc) + [`nest-cli.json`](./nest-cli.json) 编译，类型检查由 `pnpm typecheck` 单独承担。
+2. **TSC + `@nestjs/swagger` 插件构建（→ `dist-swagger/`）**：`pnpm --filter @nova-cbb/rest build:swagger`，通过 [`nest-cli.swagger.json`](./nest-cli.swagger.json) + [`tsconfig.swagger.json`](./tsconfig.swagger.json) 启用 `introspectComments` 与 `classValidatorShim`，生成完整 OpenAPI Schema。
+
+### 生成 OpenAPI 3.0 与 YApi Swagger 2.0
+
+```bash
+# 同时生成 apps/rest/openapi.rest.json (OpenAPI 3.0) 与 apps/rest/swagger-yapi.rest.json (Swagger 2.0)
+pnpm swagger:generate
+
+# 仅生成 OpenAPI 3.0 文档
+pnpm openapi:generate
+
+# 推送到 YApi 开放接口（支持 normal / good / merge 合并模式）
+YAPI_SERVER_URL=https://yapi.internal YAPI_TOKEN=<project-token> YAPI_MERGE_MODE=merge pnpm yapi:sync
+
+# 离线演练校验（不发起网络请求）
+YAPI_SERVER_URL=http://yapi.local YAPI_TOKEN=demo node scripts/swagger-yapi.mjs sync apps/rest/swagger-yapi.rest.json --dry-run
+```
+
+> 也可直接登录 YApi → 项目「数据管理」→「数据导入」→ 选择 **Swagger**，上传 `apps/rest/swagger-yapi.rest.json`。
+
 ## 验证
 
 ```bash
